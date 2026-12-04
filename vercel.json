@@ -2,9 +2,17 @@
   "rewrites": [
     { "source": "/sitemap.xml", "destination": "/sitemap.xml" },
     { "source": "/robots.txt",  "destination": "/robots.txt"  },
-    { "source": "/bot",         "destination": "/bot.html"    },
-    { "source": "/bot.html",    "destination": "/bot.html"    },
-    { "source": "/(.*)",        "destination": "/index.html"  }
+    { "source": "/bot",            "destination": "/bot.html"           },
+    { "source": "/bot.html",       "destination": "/bot.html"           },
+    { "source": "/privacy",        "destination": "/privacy.html"       },
+    { "source": "/privacy/",       "destination": "/privacy.html"       },
+    { "source": "/data-deletion",  "destination": "/data-deletion.html" },
+    { "source": "/data-deletion/", "destination": "/data-deletion.html" },
+    { "source": "/terms",          "destination": "/terms.html"         },
+    { "source": "/terms/",         "destination": "/terms.html"         },
+    { "source": "/impressum",      "destination": "/impressum.html"     },
+    { "source": "/impressum/",     "destination": "/impressum.html"     },
+    { "source": "/(.*)",           "destination": "/index.html"         }
   ],
   "headers": [
     {

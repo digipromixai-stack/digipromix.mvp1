@@ -99,7 +99,7 @@ export function DataDeletionPage() {
               1. Disconnect Facebook and delete your Meta data
             </h2>
             <ol className="list-decimal pl-6 space-y-1.5 mt-2">
-              <li>Sign in to DigiPromix and open <strong>Settings &gt; Integrations</strong>.</li>
+              <li>Sign in to DigiPromix and open <strong>Settings &gt; Integrations &gt; Meta Ads</strong>.</li>
               <li>Click <strong>&quot;Disconnect Facebook&quot;</strong>.</li>
             </ol>
             <p className="mt-3">
@@ -142,7 +142,7 @@ export function DataDeletionPage() {
             <h3 className="text-base font-semibold text-gray-900 mt-5 mb-2">What we keep</h3>
             <p>
               We keep only data that the law requires us to keep, such as invoices, and only for the legal
-              retention period. Copies in our backups are overwritten automatically within 30 days.
+              retention period. We currently keep no automated database backups.
             </p>
           </section>
 

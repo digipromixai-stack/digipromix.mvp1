@@ -236,8 +236,9 @@ export function PrivacyPage() {
           <section>
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-3">4. Meta (Facebook) Platform Data</h2>
             <p>
-              When you connect your Meta account to DigiPromix through Facebook Login, you authorise DigiPromix
-              to access the Facebook Pages and advertising accounts that you select and have permission to access.
+              When you connect your Meta account to DigiPromix through Facebook Login for Business, you
+              authorise DigiPromix to access the business portfolios, Facebook Pages and advertising accounts
+              that you select and have permission to access.
             </p>
             <p className="mt-2">
               Depending on the permissions you grant and the features you use, DigiPromix accesses and processes
@@ -248,6 +249,17 @@ export function PrivacyPage() {
                 <strong>Profile and email (<code className="text-xs bg-gray-100 px-1 py-0.5 rounded">public_profile</code>,{' '}
                 <code className="text-xs bg-gray-100 px-1 py-0.5 rounded">email</code>):</strong> Basic account
                 identifiers needed to complete the Facebook OAuth connection.
+              </li>
+              <li>
+                <strong>Business portfolios (<code className="text-xs bg-gray-100 px-1 py-0.5 rounded">business_management</code>):</strong>{' '}
+                The business portfolios you have access to, and the Facebook Pages and advertising accounts
+                that belong to them. This allows you to choose which business assets DigiPromix uses.
+              </li>
+              <li>
+                <strong>Published Page posts (<code className="text-xs bg-gray-100 px-1 py-0.5 rounded">pages_read_engagement</code>):</strong>{' '}
+                Posts published on the Facebook Page you select, such as post text, images and publication
+                dates. DigiPromix reads them only when you choose &quot;Use an existing post&quot; to promote
+                a post you have already published. We do not read comments or follower information.
               </li>
               <li>
                 <strong>Facebook Pages (<code className="text-xs bg-gray-100 px-1 py-0.5 rounded">pages_show_list</code>):</strong>{' '}
@@ -294,9 +306,10 @@ export function PrivacyPage() {
               in DigiPromix.
             </p>
             <p className="mt-2">
-              When you disconnect Facebook, we delete the stored Meta access token and associated integration
-              record from our active systems without undue delay, subject to applicable legal retention
-              obligations.
+              When you disconnect Facebook, we revoke DigiPromix&apos;s access and delete the stored Meta
+              access token, the list of your business portfolios, Pages and ad accounts, and the campaign
+              results we received from Meta from our active systems without undue delay, subject to
+              applicable legal retention obligations.
             </p>
             <p className="mt-2">
               You can also remove DigiPromix in Facebook under{' '}

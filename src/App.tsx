@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './lib/queryClient'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
@@ -38,6 +38,26 @@ import { DataDeletionPage } from './pages/DataDeletionPage'
 import { ImpressumPage } from './pages/ImpressumPage'
 import { TermsPage } from './pages/TermsPage'
 import { CookieConsent } from './components/ui/CookieConsent'
+import { DEFAULT_PAGE_META, PUBLIC_PAGES } from './lib/publicPageMeta'
+
+function RouteMetaSync() {
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    const match = PUBLIC_PAGES.find((p) => p.path === pathname)
+    const title = match?.title ?? DEFAULT_PAGE_META.title
+    const canonical = match?.canonical ?? `${window.location.origin}${pathname}`
+    const description = match?.description ?? DEFAULT_PAGE_META.description
+
+    document.title = title
+    const canonicalEl = document.querySelector('link[rel="canonical"]')
+    if (canonicalEl) canonicalEl.setAttribute('href', canonical)
+    const descEl = document.querySelector('meta[name="description"]')
+    if (descEl) descEl.setAttribute('content', description)
+  }, [pathname])
+
+  return null
+}
 
 // Handles all OAuth/email auth redirects to /auth/callback.
 // Supports both PKCE flow (?code=...) and implicit flow (#access_token=...).
@@ -174,6 +194,7 @@ export default function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
+          <RouteMetaSync />
           <AuthProvider>
             <ToastProvider>
               <AppRoutes />

@@ -64,7 +64,15 @@ export async function deleteLocalMetaData(admin: SupabaseClient, userId: string)
     .eq('source', 'meta_ad_library')
   if (sigErr) console.warn('signals meta delete warning:', sigErr.message)
 
-  // 6. Clear Meta IDs, errors, and channels on campaigns; clear embedding outcomes for Meta campaigns
+  // 6. Delete Meta managed ad accounts if any were provisioned
+  const { error: managedErr } = await admin
+    .from('managed_ads_accounts')
+    .delete()
+    .eq('user_id', userId)
+    .eq('platform', 'meta')
+  if (managedErr) console.warn('managed_ads_accounts meta delete warning:', managedErr.message)
+
+  // 7. Clear Meta IDs, errors, and channels on campaigns; clear embedding outcomes for Meta campaigns
   const { data: metaCampaigns } = await admin
     .from('campaigns')
     .select('id, channels, meta_campaign_id, meta_adset_id, meta_ad_id, meta_error')
