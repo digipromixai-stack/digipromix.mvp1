@@ -25,14 +25,14 @@ function json(body: unknown, status = 200) {
 
 type Status = { status: 'connected' | 'expired' | 'error'; detail?: string }
 
-async function checkMeta(token: string): Promise<Status> {
+async function checkMeta(token: string): Promise<Status & { metaUserId?: string }> {
   try {
     const res = await fetch(`${META_GRAPH}/me?fields=id`, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(8000),
     })
     const body = await res.json().catch(() => ({})) as { id?: string; error?: { code?: number; message?: string } }
-    if (body.id) return { status: 'connected' }
+    if (body.id) return { status: 'connected', metaUserId: body.id }
     // 190 = invalid/expired token, 102 = session expired, 463 = token expired
     if (body.error && [190, 102, 463].includes(body.error.code ?? 0)) {
       return { status: 'expired', detail: body.error.message }
@@ -96,10 +96,15 @@ Deno.serve(async (req) => {
   const result: Record<string, Status> = {}
   await Promise.all((integrations ?? []).map(async (i) => {
     if (i.platform === 'meta') {
-      const s = await checkMeta(i.access_token as string)
+      const { metaUserId, ...s } = await checkMeta(i.access_token as string)
       result.meta = s
       if (s.status !== 'error') {
-        await admin.from('ad_integrations').update({ is_active: s.status === 'connected' }).eq('id', i.id)
+        const updatePayload: Record<string, unknown> = { is_active: s.status === 'connected' }
+        if (metaUserId) updatePayload.meta_user_id = metaUserId
+        const { error: upErr } = await admin.from('ad_integrations').update(updatePayload).eq('id', i.id)
+        if (upErr && upErr.message?.includes('meta_user_id')) {
+          await admin.from('ad_integrations').update({ is_active: s.status === 'connected' }).eq('id', i.id)
+        }
       }
     } else if (i.platform === 'google') {
       const { access_token, expires_in, ...s } = await checkGoogle(admin, i.refresh_token as string | null)

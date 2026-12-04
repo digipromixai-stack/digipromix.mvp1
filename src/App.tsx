@@ -34,6 +34,7 @@ import { ErrorBoundary } from './components/ui/ErrorBoundary'
 import { MarketingPage } from './pages/MarketingPage'
 import { DocsPage } from './pages/DocsPage'
 import { PrivacyPage } from './pages/PrivacyPage'
+import { DataDeletionPage } from './pages/DataDeletionPage'
 import { ImpressumPage } from './pages/ImpressumPage'
 import { TermsPage } from './pages/TermsPage'
 import { CookieConsent } from './components/ui/CookieConsent'
@@ -120,6 +121,7 @@ function AppRoutes() {
       <Route path="/" element={session ? <Navigate to="/opportunities" replace /> : <MarketingPage />} />
       <Route path="/docs" element={<DocsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/data-deletion" element={<DataDeletionPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/impressum" element={<ImpressumPage />} />
 

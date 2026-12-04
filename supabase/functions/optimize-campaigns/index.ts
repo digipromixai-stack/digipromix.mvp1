@@ -488,8 +488,10 @@ Deno.serve(async (req) => {
       }
 
       // ── Backfeed outcome_* to campaign_embeddings (close the RAG loop) ──
-      if (allRows.length > 0) {
-        const totals = allRows.reduce((s, r) => ({
+      // Never feed Meta Platform Data into campaign_embeddings / Gemini RAG.
+      const nonMetaRows = allRows.filter((r) => r.platform !== 'meta')
+      if (nonMetaRows.length > 0) {
+        const totals = nonMetaRows.reduce((s, r) => ({
           impressions: s.impressions + r.impressions,
           clicks:      s.clicks      + r.clicks,
           spend:       s.spend       + r.spend,

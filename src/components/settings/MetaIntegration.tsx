@@ -152,7 +152,7 @@ export function MetaIntegration() {
               >
                 {disconnecting
                   ? <Loader2 size={13} className="animate-spin" />
-                  : <><Unlink size={13} className="mr-1" />Disconnect</>
+                  : <><Unlink size={13} className="mr-1" />Disconnect Facebook</>
                 }
               </Button>
             </div>

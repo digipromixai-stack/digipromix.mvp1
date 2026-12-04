@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { FileText, ArrowLeft } from 'lucide-react'
+import { openCookieSettings } from '../components/ui/CookieConsent'
 
 export function TermsPage() {
   const lastUpdated = 'May 7, 2026'
@@ -234,8 +235,8 @@ export function TermsPage() {
             <p>For questions about these Terms:</p>
             <div className="mt-3 p-4 bg-gray-50 border border-gray-100 rounded-xl">
               <p className="text-sm">
-                <strong>DigiPromix AI</strong><br />
-                Email: <a href="mailto:digipromix.ai@gmail.com" className="text-blue-600 hover:underline">digipromix.ai@gmail.com</a><br />
+                <strong>Glyco IT UG (haftungsbeschränkt)</strong><br />
+                Email: <a href="mailto:info@glycoit.com" className="text-blue-600 hover:underline">info@glycoit.com</a><br />
                 Website: <a href="https://www.digipromix.com" className="text-blue-600 hover:underline">www.digipromix.com</a>
               </p>
             </div>
@@ -257,9 +258,11 @@ export function TermsPage() {
           <p className="text-xs text-gray-400">© {new Date().getFullYear()} DigiPromix AI. All rights reserved.</p>
           <div className="flex items-center gap-4 text-xs text-gray-500">
             <Link to="/privacy" className="hover:text-gray-700">Privacy</Link>
+            <Link to="/data-deletion" className="hover:text-gray-700">Data Deletion</Link>
             <Link to="/terms" className="hover:text-gray-700">Terms</Link>
             <Link to="/impressum" className="hover:text-gray-700">Impressum</Link>
             <Link to="/docs" className="hover:text-gray-700">Docs</Link>
+            <button type="button" onClick={openCookieSettings} className="hover:text-gray-700">Cookie Settings</button>
           </div>
         </div>
       </footer>

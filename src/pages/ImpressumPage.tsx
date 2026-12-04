@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Building2, ArrowLeft } from 'lucide-react'
+import { openCookieSettings } from '../components/ui/CookieConsent'
 
 export function ImpressumPage() {
   return (
@@ -84,9 +85,11 @@ export function ImpressumPage() {
           <p className="text-xs text-gray-400">© {new Date().getFullYear()} DigiPromix AI. All rights reserved.</p>
           <div className="flex items-center gap-4 text-xs text-gray-500">
             <Link to="/privacy" className="hover:text-gray-700">Privacy</Link>
+            <Link to="/data-deletion" className="hover:text-gray-700">Data Deletion</Link>
             <Link to="/terms" className="hover:text-gray-700">Terms</Link>
             <Link to="/impressum" className="hover:text-gray-700">Impressum</Link>
             <Link to="/docs" className="hover:text-gray-700">Docs</Link>
+            <button type="button" onClick={openCookieSettings} className="hover:text-gray-700">Cookie Settings</button>
           </div>
         </div>
       </footer>

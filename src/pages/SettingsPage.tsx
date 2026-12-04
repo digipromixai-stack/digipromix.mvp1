@@ -157,9 +157,9 @@ export function SettingsPage() {
     <div className="space-y-6 max-w-2xl">
       <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
 
-      {/* ── Ad Integrations ─────────────────────────── */}
+      {/* ── Integrations ─────────────────────────── */}
       <div>
-        <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Ad Integrations</h2>
+        <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Integrations</h2>
         <div className="space-y-4">
           <MetaIntegration />
           <GoogleAdsIntegration />

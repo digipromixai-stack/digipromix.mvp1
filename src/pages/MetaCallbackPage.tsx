@@ -22,6 +22,7 @@ export function MetaCallbackPage() {
   const [error, setError]     = useState<string | null>(null)
   const [token, setToken]     = useState('')
   const [expiresAt, setExpiresAt] = useState('')
+  const [metaUserId, setMetaUserId] = useState<string | null>(null)
   const [accounts, setAccounts] = useState<MetaAccount[]>([])
   const [pages, setPages]     = useState<MetaPage[]>([])
   const [selectedAcc, setSelectedAcc] = useState<MetaAccount | null>(null)
@@ -47,7 +48,7 @@ export function MetaCallbackPage() {
 
     const redirectUri = `${window.location.origin}/auth/meta/callback`
 
-    invokeFunction<{ access_token: string; expires_at: string; accounts: MetaAccount[]; pages: MetaPage[] }>(
+    invokeFunction<{ access_token: string; expires_at: string; meta_user_id?: string | null; accounts: MetaAccount[]; pages: MetaPage[] }>(
       'meta-oauth',
       { action: 'exchange', code, redirect_uri: redirectUri }
     ).then(({ data, error: fnErr }) => {
@@ -58,6 +59,7 @@ export function MetaCallbackPage() {
       }
       setToken(data.access_token)
       setExpiresAt(data.expires_at)
+      setMetaUserId(data.meta_user_id ?? null)
       setAccounts(data.accounts)
       setPages(data.pages)
       if (data.accounts.length === 1) setSelectedAcc(data.accounts[0])
@@ -73,6 +75,7 @@ export function MetaCallbackPage() {
       action:       'save',
       access_token: token,
       expires_at:   expiresAt,
+      meta_user_id: metaUserId,
       account_id:   selectedAcc.id,
       account_name: selectedAcc.name,
       page_id:      selectedPage?.id ?? null,

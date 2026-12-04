@@ -20,6 +20,7 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 import { META_GRAPH as GRAPH } from '../_shared/config.ts'
+import { deleteLocalMetaData, revokeMetaPermissionsBestEffort } from '../_shared/metaDeletion.ts'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -100,6 +101,9 @@ Deno.serve(async (req) => {
 
       const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString()
 
+      // Fetch Meta app-scoped user ID (used to match Meta Data Deletion callbacks)
+      const meData = await graphGet('/me?fields=id', longToken)
+
       // Fetch ad accounts
       const adAccountsData = await graphGet(
         '/me/adaccounts?fields=name,account_id,account_status,currency',
@@ -115,6 +119,7 @@ Deno.serve(async (req) => {
       return json({
         access_token: longToken,
         expires_at: expiresAt,
+        meta_user_id: (meData?.id as string | undefined) ?? null,
         accounts: adAccountsData.data ?? [],
         pages: pagesData.data ?? [],
       })
@@ -122,8 +127,16 @@ Deno.serve(async (req) => {
 
     // ── SAVE chosen account ────────────────────────────────────────
     if (action === 'save') {
-      const { access_token, account_id, account_name, page_id, page_name, expires_at, currency } = body
+      const { access_token, account_id, account_name, page_id, page_name, expires_at, currency, meta_user_id } = body
       if (!access_token || !account_id) return json({ error: 'access_token and account_id required' }, 400)
+
+      let resolvedMetaUserId: string | null = meta_user_id ?? null
+      if (!resolvedMetaUserId) {
+        try {
+          const meData = await graphGet('/me?fields=id', access_token)
+          if (meData?.id) resolvedMetaUserId = String(meData.id)
+        } catch { /* non-fatal */ }
+      }
 
       // If currency wasn't supplied by the client, fetch it from Meta once.
       // This avoids per-launch round-trips for the budget UI.
@@ -140,21 +153,34 @@ Deno.serve(async (req) => {
         }
       }
 
-      const { error } = await admin.from('ad_integrations').upsert(
-        {
-          user_id: user.id,
-          platform: 'meta',
-          access_token,
-          account_id,
-          account_name: account_name ?? null,
-          page_id: page_id ?? null,
-          page_name: page_name ?? null,
-          token_expires_at: expires_at ?? null,
-          currency: acctCurrency,
-          is_active: true,
-        },
+      const upsertPayload = {
+        user_id: user.id,
+        platform: 'meta',
+        access_token,
+        account_id,
+        account_name: account_name ?? null,
+        page_id: page_id ?? null,
+        page_name: page_name ?? null,
+        token_expires_at: expires_at ?? null,
+        currency: acctCurrency,
+        meta_user_id: resolvedMetaUserId,
+        is_active: true,
+      }
+
+      let { error } = await admin.from('ad_integrations').upsert(
+        upsertPayload,
         { onConflict: 'user_id,platform' }
       )
+      // Fallback if migration 022 (meta_user_id column) hasn't been applied yet
+      if (error && error.message?.includes('meta_user_id')) {
+        const { meta_user_id: _omitted, ...withoutMetaUserId } = upsertPayload
+        void _omitted
+        const retry = await admin.from('ad_integrations').upsert(
+          withoutMetaUserId,
+          { onConflict: 'user_id,platform' }
+        )
+        error = retry.error
+      }
 
       if (error) return json({ error: error.message }, 500)
       return json({ success: true, currency: acctCurrency })
@@ -162,13 +188,19 @@ Deno.serve(async (req) => {
 
     // ── DISCONNECT ─────────────────────────────────────────────────
     if (action === 'disconnect') {
-      const { error } = await admin
+      const { data: existing } = await admin
         .from('ad_integrations')
-        .delete()
+        .select('access_token')
         .eq('user_id', user.id)
         .eq('platform', 'meta')
+        .maybeSingle()
 
-      if (error) return json({ error: error.message }, 500)
+      // Best-effort revocation on Meta; failure must never block local deletion
+      await revokeMetaPermissionsBestEffort(existing?.access_token as string | undefined)
+
+      // Purge token and all associated Meta Platform Data locally (idempotent)
+      await deleteLocalMetaData(admin, user.id)
+
       return json({ success: true })
     }
 

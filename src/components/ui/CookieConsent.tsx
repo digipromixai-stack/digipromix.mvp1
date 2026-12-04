@@ -6,21 +6,25 @@ import { useState, useEffect } from 'react'
 import { Cookie, X } from 'lucide-react'
 
 const STORAGE_KEY = 'digipromix_cookie_consent'
+const OPEN_SETTINGS_EVENT = 'digipromix:open-cookie-settings'
 
 export function CookieConsent() {
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY)
-    if (!saved) {
-      const t = setTimeout(() => setVisible(true), 1200)
-      return () => clearTimeout(t)
+    const timer = !saved ? setTimeout(() => setVisible(true), 1200) : null
+    const onOpen = () => setVisible(true)
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen)
+    return () => {
+      if (timer) clearTimeout(timer)
+      window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen)
     }
   }, [])
 
   if (!visible) return null
 
-  // adTracking listens for this event to load ad tags only after consent
+  // adTracking listens for this event to load or revoke ad tags
   const choose = (value: 'accepted' | 'declined') => {
     localStorage.setItem(STORAGE_KEY, value)
     window.dispatchEvent(new Event('digipromix:consent'))
@@ -62,6 +66,12 @@ export function CookieConsent() {
       </div>
     </div>
   )
+}
+
+/** Re-opens the cookie consent banner so visitors can update or withdraw consent */
+// eslint-disable-next-line react-refresh/only-export-components
+export function openCookieSettings() {
+  window.dispatchEvent(new Event(OPEN_SETTINGS_EVENT))
 }
 
 /** Returns current consent state — use in analytics hooks to gate tracking */

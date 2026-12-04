@@ -84,12 +84,21 @@ export function initAdTracking() {
   }
 
   if (getCookieConsent() === 'accepted') grantAndLoad()
-  else window.addEventListener(CONSENT_EVENT, () => { if (getCookieConsent() === 'accepted') grantAndLoad() })
+  window.addEventListener(CONSENT_EVENT, () => {
+    const status = getCookieConsent()
+    if (status === 'accepted') {
+      grantAndLoad()
+    } else if (status === 'declined' && GOOGLE_TAG_ID) {
+      window.gtag?.('consent', 'update', {
+        ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied',
+      })
+    }
+  })
 }
 
 /** Report a submitted lead to the ad platforms — a no-op without consent. */
 export function trackLeadConversion() {
-  if (!loaded) return
+  if (!loaded || getCookieConsent() !== 'accepted') return
   if (GOOGLE_TAG_ID && GOOGLE_LEAD_LABEL) {
     window.gtag?.('event', 'conversion', { send_to: `${GOOGLE_TAG_ID}/${GOOGLE_LEAD_LABEL}` })
   }

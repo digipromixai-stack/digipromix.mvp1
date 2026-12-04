@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { openCookieSettings } from '../components/ui/CookieConsent'
 import {
   Zap, ArrowRight, CheckCircle2, Shield, Star, ChevronRight,
   Target, TrendingUp, Megaphone, Users, BarChart2, Bell,
@@ -248,7 +249,7 @@ export function MarketingPage() {
               <ArrowRight size={16} />
             </Link>
             <a
-              href="mailto:digipromix.ai@gmail.com?subject=Book%20a%20Live%20Demo"
+              href="mailto:info@glycoit.com?subject=Book%20a%20Live%20Demo"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 text-on-surface bg-white border border-border-subtle px-6 py-3 rounded-xl font-semibold text-base hover:bg-surface-container-low transition-all shadow-soft"
             >
               <Play size={14} className="text-on-surface-variant" />
@@ -643,7 +644,7 @@ export function MarketingPage() {
                   <ChevronRight size={16} />
                 </Link>
                 <a
-                  href="mailto:digipromix.ai@gmail.com?subject=Schedule%20Demo"
+                  href="mailto:info@glycoit.com?subject=Schedule%20Demo"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white font-semibold px-6 py-3 rounded-xl hover:bg-white/20 transition-colors"
                 >
                   Schedule Demo
@@ -669,8 +670,10 @@ export function MarketingPage() {
               <a href="#pricing" className="hover:text-on-surface-variant transition-colors">Pricing</a>
               <Link to="/docs" className="hover:text-on-surface-variant transition-colors">Docs</Link>
               <Link to="/privacy" className="hover:text-on-surface-variant transition-colors">Privacy Policy</Link>
+              <Link to="/data-deletion" className="hover:text-on-surface-variant transition-colors">Data Deletion</Link>
               <Link to="/terms" className="hover:text-on-surface-variant transition-colors">Terms of Service</Link>
               <Link to="/impressum" className="hover:text-on-surface-variant transition-colors">Impressum</Link>
+              <button type="button" onClick={openCookieSettings} className="hover:text-on-surface-variant transition-colors">Cookie Settings</button>
               <Link to="/login" className="hover:text-on-surface-variant transition-colors">Sign in</Link>
               <Link to="/register" className="hover:text-on-surface-variant transition-colors">Sign up</Link>
             </div>
@@ -693,7 +696,7 @@ export function MarketingPage() {
                 rel="noopener noreferrer"
                 className="text-primary hover:underline font-medium"
               >
-                Glyco IT Solutions
+                Glyco IT UG (haftungsbeschränkt)
               </a>
             </p>
             <div className="flex items-center justify-center gap-4 pt-2 text-xs text-on-surface-variant">
