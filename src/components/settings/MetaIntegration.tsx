@@ -6,31 +6,26 @@ import { invokeFunction } from '../../lib/supabase'
 import { useMetaIntegration, useInvalidateIntegrations } from '../../hooks/useAdIntegrations'
 import { useToast } from '../ui/Toast'
 
-// Full Meta scope set for the Connect flow.
+// Full Meta scope set for the Connect flow:
 //   - public_profile / email: Standard Access (no review needed)
+//   - business_management: required to list business portfolios (/me/businesses)
+//     and discover Pages/ad accounts owned by a Business Manager (GET /me/accounts
+//     returns no business-owned Pages without business_management)
 //   - ads_management / ads_read: required for launching + reading Meta campaigns
 //   - pages_show_list: required by GET /me/accounts (the Page picker) and
 //     supplies the page_id used in the ad creative's object_story_spec
-//
-// pages_read_engagement and business_management are deliberately NOT requested:
-// no endpoint in the app reads Page engagement data or calls a Business Manager
-// API (grep the repo — there isn't one). Both were rejected in App Review for
-// describing app behavior that doesn't exist in the codebase. Only request a
-// scope once a real feature in the code needs it.
-//
-// IMPORTANT: For Live-mode users, the advanced scopes require Meta App Review
-// approval. Until approved, OAuth in Live mode shows a misleading "URL domain
-// not in App Domains" error. Two ways to test today:
-//   (a) Switch the app to Development mode → admins/testers can use any scope
-//   (b) Submit for App Review and wait 1–6 weeks
+//   - pages_read_engagement: requested for reading published Page posts when
+//     promoting an existing post
 //
 // See: https://developers.facebook.com/docs/permissions/reference
 const META_SCOPES = [
   'public_profile',
   'email',
+  'business_management',
   'ads_management',
   'ads_read',
   'pages_show_list',
+  'pages_read_engagement',
 ].join(',')
 
 export function MetaIntegration() {
@@ -162,6 +157,9 @@ export function MetaIntegration() {
             {/* Not connected state */}
             <p className="text-sm text-gray-600">
               Connect your Meta Business account to launch campaigns directly to Facebook and Instagram ads from DigiPromix.
+            </p>
+            <p className="text-xs text-gray-500">
+              We need access to your business portfolio to find the Pages and ad accounts that belong to it.
             </p>
 
             <ul className="space-y-1.5 text-xs text-gray-500">

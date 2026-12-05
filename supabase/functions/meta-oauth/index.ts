@@ -36,6 +36,35 @@ async function graphGet(path: string, token: string) {
   return res.json()
 }
 
+interface MetaRecord { id: string; [key: string]: unknown }
+
+function dedupeById<T extends MetaRecord>(items: T[]): T[] {
+  const seen = new Map<string, T>()
+  for (const item of items) {
+    if (item?.id && !seen.has(item.id)) seen.set(item.id, item)
+  }
+  return Array.from(seen.values())
+}
+
+async function fetchBusinessAssets(businessId: string, token: string) {
+  const [ownedPages, clientPages, ownedAccounts, clientAccounts] = await Promise.all([
+    graphGet(`/${businessId}/owned_pages?fields=id,name,category`, token).catch(() => ({ data: [] })),
+    graphGet(`/${businessId}/client_pages?fields=id,name,category`, token).catch(() => ({ data: [] })),
+    graphGet(`/${businessId}/owned_ad_accounts?fields=id,name,account_id,account_status,currency`, token).catch(() => ({ data: [] })),
+    graphGet(`/${businessId}/client_ad_accounts?fields=id,name,account_id,account_status,currency`, token).catch(() => ({ data: [] })),
+  ])
+  return {
+    pages: dedupeById([
+      ...((ownedPages.data as MetaRecord[] | undefined) ?? []),
+      ...((clientPages.data as MetaRecord[] | undefined) ?? []),
+    ]),
+    accounts: dedupeById([
+      ...((ownedAccounts.data as MetaRecord[] | undefined) ?? []),
+      ...((clientAccounts.data as MetaRecord[] | undefined) ?? []),
+    ]),
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
@@ -101,28 +130,38 @@ Deno.serve(async (req) => {
 
       const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString()
 
-      // Fetch Meta app-scoped user ID (used to match Meta Data Deletion callbacks)
-      const meData = await graphGet('/me?fields=id', longToken)
+      // Fetch Meta app-scoped user ID, business portfolios, direct ad accounts & pages in parallel
+      const [meData, businessesData, adAccountsData, pagesData] = await Promise.all([
+        graphGet('/me?fields=id', longToken),
+        graphGet('/me/businesses?fields=id,name', longToken).catch(() => ({ data: [] })),
+        graphGet('/me/adaccounts?fields=id,name,account_id,account_status,currency', longToken),
+        graphGet('/me/accounts?fields=id,name,category', longToken),
+      ])
 
-      // Fetch ad accounts
-      const adAccountsData = await graphGet(
-        '/me/adaccounts?fields=name,account_id,account_status,currency',
-        longToken
-      )
-
-      // Fetch pages
-      const pagesData = await graphGet(
-        '/me/accounts?fields=name,id,category',
-        longToken
+      const rawBusinesses = ((businessesData.data as Array<{ id: string; name: string }> | undefined) ?? []).slice(0, 10)
+      const businesses = await Promise.all(
+        rawBusinesses.map(async (b) => {
+          const assets = await fetchBusinessAssets(b.id, longToken)
+          return { id: b.id, name: b.name, ...assets }
+        }),
       )
 
       return json({
         access_token: longToken,
         expires_at: expiresAt,
         meta_user_id: (meData?.id as string | undefined) ?? null,
+        businesses,
         accounts: adAccountsData.data ?? [],
         pages: pagesData.data ?? [],
       })
+    }
+
+    // ── FETCH assets for a chosen business portfolio ───────────────
+    if (action === 'business_assets') {
+      const { access_token, business_id } = body
+      if (!access_token || !business_id) return json({ error: 'access_token and business_id required' }, 400)
+      const assets = await fetchBusinessAssets(String(business_id), String(access_token))
+      return json(assets)
     }
 
     // ── SAVE chosen account ────────────────────────────────────────
