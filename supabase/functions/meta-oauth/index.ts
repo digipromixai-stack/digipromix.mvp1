@@ -48,8 +48,8 @@ function dedupeById<T extends MetaRecord>(items: T[]): T[] {
 
 async function fetchBusinessAssets(businessId: string, token: string) {
   const [ownedPages, clientPages, ownedAccounts, clientAccounts] = await Promise.all([
-    graphGet(`/${businessId}/owned_pages?fields=id,name,category`, token).catch(() => ({ data: [] })),
-    graphGet(`/${businessId}/client_pages?fields=id,name,category`, token).catch(() => ({ data: [] })),
+    graphGet(`/${businessId}/owned_pages?fields=id,name,picture`, token).catch(() => ({ data: [] })),
+    graphGet(`/${businessId}/client_pages?fields=id,name,picture`, token).catch(() => ({ data: [] })),
     graphGet(`/${businessId}/owned_ad_accounts?fields=id,name,account_id,account_status,currency`, token).catch(() => ({ data: [] })),
     graphGet(`/${businessId}/client_ad_accounts?fields=id,name,account_id,account_status,currency`, token).catch(() => ({ data: [] })),
   ])
@@ -135,10 +135,10 @@ Deno.serve(async (req) => {
         graphGet('/me?fields=id', longToken),
         graphGet('/me/businesses?fields=id,name', longToken).catch(() => ({ data: [] })),
         graphGet('/me/adaccounts?fields=id,name,account_id,account_status,currency', longToken),
-        graphGet('/me/accounts?fields=id,name,category', longToken),
+        graphGet('/me/accounts?fields=id,name,picture', longToken),
       ])
 
-      const rawBusinesses = ((businessesData.data as Array<{ id: string; name: string }> | undefined) ?? []).slice(0, 10)
+      const rawBusinesses = (businessesData.data as Array<{ id: string; name: string }> | undefined) ?? []
       const businesses = await Promise.all(
         rawBusinesses.map(async (b) => {
           const assets = await fetchBusinessAssets(b.id, longToken)

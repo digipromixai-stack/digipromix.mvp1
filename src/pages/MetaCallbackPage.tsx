@@ -12,7 +12,7 @@ import { invokeFunction } from '../lib/supabase'
 import { Button } from '../components/ui/Button'
 
 interface MetaAccount  { id: string; name: string; account_status?: number; currency?: string }
-interface MetaPage     { id: string; name: string; category?: string }
+interface MetaPage     { id: string; name: string; picture?: { data?: { url?: string } } }
 interface MetaBusiness { id: string; name: string; accounts: MetaAccount[]; pages: MetaPage[] }
 
 type Step = 'exchanging' | 'selecting' | 'saving' | 'done' | 'error'
@@ -32,6 +32,7 @@ export function MetaCallbackPage() {
   const [selectedBizId, setSelectedBizId]   = useState<string>(DIRECT_BUSINESS_ID)
   const [selectedAcc, setSelectedAcc]       = useState<MetaAccount | null>(null)
   const [selectedPage, setSelectedPage]     = useState<MetaPage | null>(null)
+  const [loadingAssets, setLoadingAssets]   = useState(false)
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -125,10 +126,30 @@ export function MetaCallbackPage() {
     }
   }, [visiblePages, selectedPage])
 
-  const handleBusinessChange = (bizId: string) => {
+  const handleBusinessChange = async (bizId: string) => {
     setSelectedBizId(bizId)
     setSelectedAcc(null)
     setSelectedPage(null)
+    if (bizId === DIRECT_BUSINESS_ID || !token) return
+
+    setLoadingAssets(true)
+    try {
+      const { data } = await invokeFunction<{ accounts?: MetaAccount[]; pages?: MetaPage[] }>(
+        'meta-oauth',
+        { action: 'business_assets', access_token: token, business_id: bizId },
+      )
+      if (data) {
+        setBusinesses(prev =>
+          prev.map(b =>
+            b.id === bizId
+              ? { ...b, accounts: data.accounts ?? b.accounts, pages: data.pages ?? b.pages }
+              : b,
+          ),
+        )
+      }
+    } finally {
+      setLoadingAssets(false)
+    }
   }
 
   const save = async () => {
@@ -197,6 +218,11 @@ export function MetaCallbackPage() {
               {businesses.length === 0 && (
                 <p className="text-xs text-gray-500 mt-1">
                   No business portfolios returned by Meta — using your personal assets.
+                </p>
+              )}
+              {loadingAssets && (
+                <p className="text-xs text-blue-600 mt-1 flex items-center gap-1.5">
+                  <Loader2 size={12} className="animate-spin" /> Loading ad accounts and Pages for this business…
                 </p>
               )}
             </div>
