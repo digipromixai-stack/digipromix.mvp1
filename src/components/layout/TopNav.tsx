@@ -1,8 +1,11 @@
+import { useState } from 'react'
 import { Menu, Plus } from 'lucide-react'
-import { Link } from 'react-router-dom'
 import { AlertBell } from '../alerts/AlertBell'
+import { CampaignModal } from '../campaigns/CampaignModal'
 
 export function TopNav({ onMenuClick }: { onMenuClick: () => void }) {
+  const [newCampaignOpen, setNewCampaignOpen] = useState(false)
+
   return (
     <header className="fixed top-0 left-0 lg:left-60 right-0 h-16 bg-surface-main/90 backdrop-blur-xl border-b border-border-subtle z-20">
       <div className="h-full flex items-center px-4 sm:px-6 gap-3">
@@ -22,15 +25,18 @@ export function TopNav({ onMenuClick }: { onMenuClick: () => void }) {
 
         <div className="flex items-center gap-2 sm:gap-2.5">
           <AlertBell />
-          <Link
-            to="/interception"
+          <button
+            type="button"
+            onClick={() => setNewCampaignOpen(true)}
             className="inline-flex items-center gap-1.5 bg-primary text-white text-[13px] font-semibold px-3.5 py-2 rounded-lg shadow-soft hover:bg-on-primary-container active:scale-[0.98] transition-all"
           >
             <Plus size={15} />
             <span className="hidden sm:inline">New Campaign</span>
-          </Link>
+          </button>
         </div>
       </div>
+
+      <CampaignModal open={newCampaignOpen} onClose={() => setNewCampaignOpen(false)} />
     </header>
   )
 }

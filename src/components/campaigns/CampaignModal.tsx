@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Rocket, Loader2, Copy, Check, Zap, Globe, Share2,
   Search, CheckCircle2, ChevronDown, ChevronUp, X,
   ExternalLink, Link2, Euro, Layout, Sparkles, Shield,
-  Pencil, Save, Plus, RotateCcw, AlertTriangle,
+  Pencil, Save, Plus, RotateCcw, AlertTriangle, FileText,
 } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -29,7 +29,7 @@ const TEMPLATES: { id: LandingTemplate; label: string; desc: string; accent: str
 ]
 
 interface Props {
-  change: DetectedChangeWithCompetitor
+  change?: DetectedChangeWithCompetitor | null
   open: boolean
   onClose: (launched?: boolean) => void
   // MVP 2.0 — when launched from an opportunity card, the radar already
@@ -134,18 +134,29 @@ function validateAdCopy(
   return { valid: true }
 }
 
-export function CampaignModal({ change, open, onClose, opportunityHint, counterHint }: Props) {
+export function CampaignModal({ change = null, open, onClose, opportunityHint, counterHint }: Props) {
   const qc = useQueryClient()
   const { metaIntegration, isExpired: metaExpired }    = useMetaIntegration()
   const { googleIntegration, isExpired: googleExpired }  = useGoogleAdsIntegration()
   const { data: clients = [] } = useClients()
   const { data: profile }      = useProfile()
 
+  const metaReady = !!metaIntegration && !metaExpired
+  const googleReady = !!googleIntegration && !googleExpired
+  const defaultChannels = counterHint?.channels?.length
+    ? counterHint.channels
+    : [metaIntegration ? 'meta' : null, googleIntegration ? 'google' : null].filter(Boolean) as string[]
+  const initialChannels = defaultChannels.length > 0 ? defaultChannels : ['meta']
+  const recommendedMetaBudget = Math.max(minDailyForCurrency(metaIntegration?.currency) * 5, 5)
+  const initialBudget = String(
+    counterHint?.budget ?? opportunityHint?.recommended_budget ?? recommendedMetaBudget,
+  )
+
   const [step, setStep]               = useState<Step>('generate')
   const [loading, setLoading]         = useState(false)
   const [error, setError]             = useState<string | null>(null)
   const [campaign, setCampaign]       = useState<Campaign | null>(null)
-  const [selectedChannels, setSelectedChannels] = useState<string[]>(counterHint?.channels ?? ['meta'])
+  const [selectedChannels, setSelectedChannels] = useState<string[]>(initialChannels)
   const [posting, setPosting]         = useState(false)
   const [landingUrl, setLandingUrl]   = useState('')
   const [metaResult, setMetaResult]   = useState<{ meta_campaign_id?: string } | null>(null)
@@ -157,13 +168,60 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
   } | null>(null)
   // New fields
   const [template, setTemplate]       = useState<LandingTemplate>('default')
-  const [dailyBudget, setDailyBudget] = useState(counterHint?.budget ? String(counterHint.budget) : '')
+  const [dailyBudget, setDailyBudget] = useState(initialBudget)
   const [clientId, setClientId]       = useState('')
   const [imageUrl, setImageUrl]       = useState('')
   const [insights, setInsights]       = useState<{ competitor_offer?: string; offer_justification?: string } | null>(null)
+  // Standalone campaign brief (when opened from + New Campaign without a competitor signal)
+  const [topic, setTopic]             = useState('')
+  const [audience, setAudience]       = useState('')
   // Launch mode per channel: 'self' = user's connected account, 'managed' = DigiPromix runs it via MCC
-  const [launchModes, setLaunchModes] = useState<Record<string, 'self' | 'managed'>>({ meta: 'managed', google: 'managed' })
+  const [launchModes, setLaunchModes] = useState<Record<string, 'self' | 'managed'>>({
+    meta:   metaReady ? 'self' : 'managed',
+    google: googleReady ? 'self' : 'managed',
+  })
   const [managedBusinessName, setManagedBusinessName] = useState('')
+  // Meta "Use an existing post" state
+  const [postMode, setPostMode]             = useState<'new' | 'existing'>('new')
+  const [pagePosts, setPagePosts]           = useState<Array<{ id: string; message?: string; created_time?: string; full_picture?: string; permalink_url?: string }>>([])
+  const [loadingPosts, setLoadingPosts]     = useState(false)
+  const [postsError, setPostsError]         = useState<string | null>(null)
+  const [selectedPostId, setSelectedPostId] = useState('')
+
+  // Keep defaults aligned when opening modal or after integration data loads
+  useEffect(() => {
+    if (!open) return
+    setLaunchModes({
+      meta:   metaReady ? 'self' : 'managed',
+      google: googleReady ? 'self' : 'managed',
+    })
+    if (step === 'generate') {
+      const ch = counterHint?.channels?.length
+        ? counterHint.channels
+        : [metaIntegration ? 'meta' : null, googleIntegration ? 'google' : null].filter(Boolean) as string[]
+      setSelectedChannels(ch.length > 0 ? ch : ['meta'])
+      setDailyBudget(String(counterHint?.budget ?? opportunityHint?.recommended_budget ?? recommendedMetaBudget))
+    }
+  }, [open, step, metaReady, googleReady, metaIntegration, googleIntegration, counterHint, opportunityHint, recommendedMetaBudget])
+
+  const loadPagePosts = async () => {
+    if (!metaIntegration?.page_id) return
+    setLoadingPosts(true)
+    setPostsError(null)
+    try {
+      const { data, error: fnErr } = await invokeFunction<{
+        posts?: Array<{ id: string; message?: string; created_time?: string; full_picture?: string; permalink_url?: string }>
+      }>('meta-oauth', { action: 'page_posts', page_id: metaIntegration.page_id })
+      if (fnErr) throw fnErr
+      const posts = data?.posts ?? []
+      setPagePosts(posts)
+      if (posts.length > 0 && !selectedPostId) setSelectedPostId(posts[0].id)
+    } catch (e) {
+      setPostsError(e instanceof Error ? e.message : 'Could not load Page posts')
+    } finally {
+      setLoadingPosts(false)
+    }
+  }
 
   // ── Inline editor state ───────────────────────────────────────────────────
   const [editing,    setEditing]    = useState(false)
@@ -204,24 +262,36 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
     setNewKeyword('')
   }
 
+  async function persistEdits(): Promise<Campaign | null> {
+    if (!campaign || !draft) return campaign
+    const updateFields = {
+      headline:            draft.headline,
+      ad_copy:             draft.ad_copy,
+      offer:               draft.offer || null,
+      social_copy:         draft.social_copy || null,
+      keywords:            draft.keywords,
+      landing_page_title:  draft.landing_page_title || null,
+      landing_page_body:   draft.landing_page_body || null,
+      landing_page_cta:    draft.landing_page_cta || null,
+    }
+    const { data: updatedRow, error } = await supabase
+      .from('campaigns')
+      .update(updateFields)
+      .eq('id', campaign.id)
+      .select()
+      .single()
+    if (error) throw error
+    const nextCampaign = (updatedRow as Campaign | null) ?? { ...campaign, ...updateFields }
+    setCampaign(nextCampaign)
+    qc.invalidateQueries({ queryKey: ['campaigns'] })
+    return nextCampaign
+  }
+
   async function saveEdits() {
     if (!campaign || !draft) return
     setSavingEdit(true)
     try {
-      const { error } = await supabase.from('campaigns').update({
-        headline:            draft.headline,
-        ad_copy:             draft.ad_copy,
-        offer:               draft.offer    || null,
-        social_copy:         draft.social_copy || null,
-        keywords:            draft.keywords,
-        landing_page_title:  draft.landing_page_title || null,
-        landing_page_body:   draft.landing_page_body  || null,
-        landing_page_cta:    draft.landing_page_cta   || null,
-      }).eq('id', campaign.id)
-      if (error) throw error
-      // Reflect edits in the live campaign object so the preview updates
-      Object.assign(campaign, draft)
-      qc.invalidateQueries({ queryKey: ['campaigns'] })
+      await persistEdits()
       setEditSaved(true)
       setEditing(false)
       setDraft(null)
@@ -250,10 +320,14 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
     const wasLaunched = step === 'posted'
     setStep('generate'); setError(null); setCampaign(null); setMetaResult(null); setGoogleResult(null)
     setTemplate('default')
-    setDailyBudget(counterHint?.budget ? String(counterHint.budget) : '')
-    setSelectedChannels(counterHint?.channels ?? ['meta'])
+    setDailyBudget(initialBudget)
+    setSelectedChannels(initialChannels)
     setClientId(''); setImageUrl(''); setInsights(null)
-    setLaunchModes({ meta: 'managed', google: 'managed' }); setManagedBusinessName('')
+    setTopic(''); setAudience('')
+    setEditing(false); setDraft(null); setEditSaved(false)
+    setPostMode('new'); setSelectedPostId(''); setPostsError(null)
+    setLaunchModes({ meta: metaReady ? 'self' : 'managed', google: googleReady ? 'self' : 'managed' })
+    setManagedBusinessName('')
     onClose(wasLaunched)
   }
 
@@ -267,10 +341,13 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
       const { data, error: fnError } = await invokeFunction<{
         campaign: Campaign
         insights?: { competitor_offer?: string; offer_justification?: string; suggested_template?: string }
-      }>('generate-campaign', { change_id: change.id })
+      }>('generate-campaign', change ? { change_id: change.id } : { topic: topic.trim() || null, audience: audience.trim() || null })
       if (fnError) throw fnError
       if (!data?.campaign) throw new Error('No campaign returned')
       setCampaign(data.campaign)
+      if (!landingUrl && data.campaign.slug) {
+        setLandingUrl(`${window.location.origin}/lp/${data.campaign.slug}`)
+      }
       if (data.insights) {
         setInsights({ competitor_offer: data.insights.competitor_offer, offer_justification: data.insights.offer_justification })
         if (data.insights.suggested_template) setTemplate(data.insights.suggested_template as LandingTemplate)
@@ -306,64 +383,84 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
   const postCampaign = async () => {
     if (!campaign) return
 
-    // ── Client-side validation before hitting any edge function ──────────
-    // Validate clean ad text before launch (Task 11)
-    const compName = campaign.competitor_name || change.competitors?.name
-    const copyCheck = validateAdCopy(campaign, compName)
-    if (!copyCheck.valid) {
-      setError('Please edit your ad text before launching.')
-      return
-    }
-
-    // A launch happens when channel selected AND (managed mode OR self mode with connected integration)
-    const metaWillLaunch =
-      selectedChannels.includes('meta') &&
-      (launchModes.meta === 'managed' || !!metaIntegration)
-    const googleWillLaunch =
-      selectedChannels.includes('google') &&
-      (launchModes.google === 'managed' || !!googleIntegration)
-
-    if (selectedChannels.includes('meta') && launchModes.meta === 'self' && metaExpired) {
-      setError('Your Meta connection has expired. Please reconnect in Settings before launching.')
-      return
-    }
-    if (selectedChannels.includes('google') && launchModes.google === 'self' && googleExpired) {
-      setError('Your Google Ads connection has expired. Please reconnect in Settings before launching.')
-      return
-    }
-
-    if (metaWillLaunch || googleWillLaunch) {
-      try {
-        const u = new URL(landingUrl.trim())
-        if (!['http:', 'https:'].includes(u.protocol) || /example\.com$/i.test(u.hostname)) {
-          setError('Landing page URL must be a real https:// URL (not example.com).'); return
-        }
-      } catch {
-        setError('Enter a valid landing page URL before launching.'); return
-      }
-    }
-
-    if (metaWillLaunch) {
-      const currency  = metaIntegration?.currency ?? null
-      const minBudget = minDailyForCurrency(currency)
-      const n = Number(dailyBudget)
-      if (!Number.isFinite(n) || n < minBudget) {
-        setError(`Daily budget must be at least ${minBudget} ${currency ?? ''} for your Meta account.`)
-        return
-      }
-    }
-
     setPosting(true); setError(null)
     try {
-      // Determine which mode(s) this campaign is using. If ANY selected channel is
-      // managed, mark the whole campaign as managed in the DB so the launch
-      // functions take the MCC / agency-Business-Manager code path.
+      // Flush any open inline edits so every output (Meta, Google, Social, Landing Page)
+      // receives the edited text even if the user didn't click Save separately.
+      let activeCampaign = campaign
+      if (editing && draft) {
+        const saved = await persistEdits()
+        if (saved) activeCampaign = saved
+        setEditing(false)
+        setDraft(null)
+        setEditSaved(true)
+      }
+
+      // ── Client-side validation before hitting any edge function ──────────
+      const compName = activeCampaign.competitor_name || change?.competitors?.name
+      const copyCheck = validateAdCopy(activeCampaign, compName)
+      if (!copyCheck.valid) {
+        setError('Please edit your ad text before launching.')
+        setPosting(false)
+        return
+      }
+
+      // A launch happens when channel selected AND (managed mode OR self mode with connected integration)
+      const metaWillLaunch =
+        selectedChannels.includes('meta') &&
+        (launchModes.meta === 'managed' || !!metaIntegration)
+      const googleWillLaunch =
+        selectedChannels.includes('google') &&
+        (launchModes.google === 'managed' || !!googleIntegration)
+
+      if (selectedChannels.includes('meta') && launchModes.meta === 'self' && metaExpired) {
+        setError('Your Meta connection has expired. Please reconnect in Settings before launching.')
+        setPosting(false)
+        return
+      }
+      if (selectedChannels.includes('google') && launchModes.google === 'self' && googleExpired) {
+        setError('Your Google Ads connection has expired. Please reconnect in Settings before launching.')
+        setPosting(false)
+        return
+      }
+
+      const usingExistingPost = metaWillLaunch && launchModes.meta === 'self' && postMode === 'existing'
+      if (usingExistingPost && !selectedPostId) {
+        setError('Please select a published Facebook Page post to promote, or switch back to "Create new ad".')
+        setPosting(false)
+        return
+      }
+
+      if ((metaWillLaunch && !usingExistingPost) || googleWillLaunch) {
+        try {
+          const u = new URL(landingUrl.trim())
+          if (!['http:', 'https:'].includes(u.protocol) || /example\.com$/i.test(u.hostname)) {
+            setError('Landing page URL must be a real https:// URL (not example.com).')
+            setPosting(false)
+            return
+          }
+        } catch {
+          setError('Enter a valid landing page URL before launching.')
+          setPosting(false)
+          return
+        }
+      }
+
+      if (metaWillLaunch) {
+        const currency  = metaIntegration?.currency ?? null
+        const minBudget = minDailyForCurrency(currency)
+        const n = Number(dailyBudget)
+        if (!Number.isFinite(n) || n < minBudget) {
+          setError(`Daily budget must be at least ${minBudget} ${currency ?? ''} for your Meta account.`)
+          setPosting(false)
+          return
+        }
+      }
+
       const anyManaged =
         (selectedChannels.includes('meta')   && launchModes.meta   === 'managed') ||
         (selectedChannels.includes('google') && launchModes.google === 'managed')
 
-      // Save status + channels + template + budget + client + launch mode + publish landing page
-      // Day 1 Task 1: Always created as 'paused' by default — never live / active until user confirms
       await supabase
         .from('campaigns')
         .update({
@@ -378,31 +475,26 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
           managed_business_name: anyManaged ? (managedBusinessName || null) : null,
           managed_provision_status: anyManaged ? 'pending' : 'not_required',
         })
-        .eq('id', campaign.id)
+        .eq('id', activeCampaign.id)
       qc.invalidateQueries({ queryKey: ['campaigns'] })
 
       const budgetNum = dailyBudget ? Number(dailyBudget) : undefined
 
-      // Launch to Meta when:
-      //   - SELF mode AND user account is connected, OR
-      //   - MANAGED mode (the function uses the agency Business Manager + System User)
       if (metaWillLaunch) {
         const { data, error: launchErr } = await invokeFunction<{ meta_campaign_id: string }>(
           'launch-meta-campaign',
           {
-            campaign_id:      campaign.id,
+            campaign_id:      activeCampaign.id,
             landing_page_url: landingUrl || undefined,
             daily_budget_usd: budgetNum,   // backend treats this as account-currency units
-            image_url:        imageUrl.trim() || undefined,
+            image_url:        usingExistingPost ? undefined : (imageUrl.trim() || undefined),
+            existing_post_id: usingExistingPost ? selectedPostId : undefined,
           }
         )
         if (launchErr) throw launchErr
         setMetaResult(data)
       }
 
-      // Launch to Google Ads when:
-      //   - SELF mode AND user account is connected, OR
-      //   - MANAGED mode (the function provisions an MCC sub-account on demand)
       if (googleWillLaunch) {
         const { data, error: launchErr } = await invokeFunction<{
           google_campaign_id: string
@@ -412,7 +504,7 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
         }>(
           'launch-google-ads-campaign',
           {
-            campaign_id:      campaign.id,
+            campaign_id:      activeCampaign.id,
             landing_page_url: landingUrl || undefined,
             daily_budget_usd: budgetNum,
           }
@@ -434,20 +526,55 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
     <Modal
       open={open}
       onClose={handleClose}
-      title={step === 'generate' ? 'Generate Counter-Campaign' : step === 'preview' ? (campaign?.campaign_name ?? 'Campaign Ready') : 'Campaign Posted!'}
+      title={step === 'generate' ? (change ? 'Generate Counter-Campaign' : 'New Campaign') : step === 'preview' ? (campaign?.campaign_name ?? 'Campaign Ready') : 'Campaign Posted!'}
       size="xl"
     >
       {/* ── Step 1: Generate ──────────────────────────── */}
       {step === 'generate' && (
         <div className="space-y-4">
-          <div className="flex items-start gap-3 p-4 bg-orange-50 rounded-xl border border-orange-100">
-            <Rocket size={18} className="text-orange-500 shrink-0 mt-0.5" />
-            <div>
-              <p className="text-sm font-semibold text-orange-800">{change.title}</p>
-              <p className="text-xs text-orange-600 mt-0.5">{change.competitors?.name} · {change.change_type.replace('_', ' ')}</p>
-              {change.description && <p className="text-xs text-orange-700 mt-1 line-clamp-2">{change.description}</p>}
+          {change ? (
+            <div className="flex items-start gap-3 p-4 bg-orange-50 rounded-xl border border-orange-100">
+              <Rocket size={18} className="text-orange-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-semibold text-orange-800">{change.title}</p>
+                <p className="text-xs text-orange-600 mt-0.5">{change.competitors?.name} · {change.change_type.replace('_', ' ')}</p>
+                {change.description && <p className="text-xs text-orange-700 mt-1 line-clamp-2">{change.description}</p>}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="space-y-3 bg-indigo-tint border border-primary/15 rounded-xl p-4">
+              <div className="flex items-center gap-2">
+                <Sparkles size={15} className="text-primary" />
+                <p className="text-sm font-semibold text-on-surface">
+                  Create a campaign from your business profile
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                  Campaign goal or focus <span className="font-normal text-gray-400">(optional — uses your Main offer if blank)</span>
+                </label>
+                <input
+                  type="text"
+                  value={topic}
+                  onChange={e => setTopic(e.target.value)}
+                  placeholder="e.g. Promote managed IT support for growing Berlin offices"
+                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-600 mb-1">
+                  Target audience <span className="font-normal text-gray-400">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={audience}
+                  onChange={e => setAudience(e.target.value)}
+                  placeholder="e.g. Managing directors & SME teams in Berlin"
+                  className="w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+              </div>
+            </div>
+          )}
 
           {/* Counter-play panel preview — shows the headline/offer already computed in the panel */}
           {counterHint && (
@@ -466,7 +593,9 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
               </div>
               <div>
                 <p className="text-[9px] font-bold uppercase tracking-wider text-gray-400 mb-0.5">Primary text</p>
-                <p className="text-xs text-gray-600 line-clamp-2 leading-relaxed">{counterHint.primaryText}</p>
+                <p className="text-xs text-gray-600 line-clamp-2 leading-relaxed">
+                  {counterHint.primaryText || 'Generating… (tailored to your business when you click Generate)'}
+                </p>
               </div>
               <div className="flex items-center gap-2 pt-1 border-t border-primary/10">
                 <span className="text-[10px] font-mono font-semibold text-primary">{counterHint.budget} €/day</span>
@@ -537,8 +666,9 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
           )}
 
           <p className="text-sm text-gray-600">
-            AI will analyse this competitor move and generate a tailored counter-campaign
-            with headlines, ad copy, social content, and landing page text.
+            {change
+              ? 'AI will analyse this competitor move and generate a tailored counter-campaign with headlines, ad copy, social content, and landing page text.'
+              : 'AI will generate tailored headlines, ad copy, social content, and landing page copy using your business profile.'}
           </p>
           {error && (
             <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-100 rounded-lg text-sm text-red-700">
@@ -546,7 +676,11 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
             </div>
           )}
           <Button onClick={generate} disabled={loading} className="w-full">
-            {loading ? <><Loader2 size={14} className="animate-spin mr-2" />Generating campaign…</> : <><Zap size={14} className="mr-2" />Generate Counter-Campaign</>}
+            {loading
+              ? <><Loader2 size={14} className="animate-spin mr-2" />Generating campaign…</>
+              : change
+                ? <><Zap size={14} className="mr-2" />Generate Counter-Campaign</>
+                : <><Zap size={14} className="mr-2" />Generate Campaign</>}
           </Button>
         </div>
       )}
@@ -554,11 +688,13 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
       {/* ── Step 2: Preview ───────────────────────────── */}
       {step === 'preview' && campaign && (
         <div className="space-y-3">
-          <div className="flex items-center gap-2 text-xs text-gray-500">
-            <span className="bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-medium">
-              Counter to: {campaign.competitor_event}
-            </span>
-          </div>
+          {campaign.competitor_event && (
+            <div className="flex items-center gap-2 text-xs text-gray-500">
+              <span className="bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-medium">
+                {campaign.change_id ? `Counter to: ${campaign.competitor_event}` : campaign.competitor_event}
+              </span>
+            </div>
+          )}
 
           {/* Budget predictions (arrive shortly after generation via predict-budget) */}
           {(campaign.predicted_leads != null || campaign.predicted_cpc != null) && (
@@ -1027,8 +1163,86 @@ export function CampaignModal({ change, open, onClose, opportunityHint, counterH
             )
           })()}
 
-          {/* Ad image URL — Meta (no SVG); supports both self + managed mode */}
-          {metaSelected && (launchModes.meta === 'managed' || metaIntegration) && (
+          {/* Meta Creative Source ("Create new ad" vs "Use an existing post") */}
+          {metaSelected && launchModes.meta === 'self' && metaReady && metaIntegration?.page_id && (
+            <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
+                  <FileText size={12} className="text-primary" /> Meta Ad Creative
+                </p>
+                <div className="flex rounded-lg border border-gray-200 bg-white overflow-hidden text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setPostMode('new')}
+                    className={`px-2.5 py-1 font-medium transition-colors ${postMode === 'new' ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+                  >
+                    Create new ad
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPostMode('existing')
+                      if (pagePosts.length === 0) void loadPagePosts()
+                    }}
+                    className={`px-2.5 py-1 font-medium transition-colors ${postMode === 'existing' ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+                  >
+                    Use an existing post
+                  </button>
+                </div>
+              </div>
+
+              {postMode === 'existing' && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-gray-500">
+                    <span>Published posts from {metaIntegration.page_name ?? 'your Facebook Page'}</span>
+                    <button type="button" onClick={loadPagePosts} className="text-primary underline">
+                      Refresh posts
+                    </button>
+                  </div>
+                  {loadingPosts ? (
+                    <div className="flex items-center gap-2 text-xs text-gray-500 py-2">
+                      <Loader2 size={13} className="animate-spin" /> Loading published Page posts…
+                    </div>
+                  ) : postsError ? (
+                    <p className="text-xs text-red-600">{postsError}</p>
+                  ) : pagePosts.length === 0 ? (
+                    <p className="text-xs text-gray-500">No published posts found on this Facebook Page yet.</p>
+                  ) : (
+                    <div className="max-h-44 overflow-y-auto space-y-1.5">
+                      {pagePosts.map(post => {
+                        const active = selectedPostId === post.id
+                        return (
+                          <button
+                            key={post.id}
+                            type="button"
+                            onClick={() => setSelectedPostId(post.id)}
+                            className={`w-full text-left flex items-start gap-2.5 p-2 rounded-lg border text-xs transition-colors ${
+                              active ? 'border-primary bg-indigo-tint' : 'border-gray-200 bg-white hover:border-gray-300'
+                            }`}
+                          >
+                            {post.full_picture && (
+                              <img src={post.full_picture} alt="" className="w-10 h-10 rounded object-cover shrink-0" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="font-medium text-gray-800 line-clamp-2">
+                                {post.message || '(Post without text)'}
+                              </p>
+                              <p className="text-[10px] text-gray-400 mt-0.5">
+                                {post.created_time ? new Date(post.created_time).toLocaleDateString('de-DE') : post.id}
+                              </p>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Ad image URL — Meta (no SVG); shown when creating a new ad */}
+          {metaSelected && (launchModes.meta === 'managed' || (metaIntegration && postMode === 'new')) && (
             <div>
               <label className="block text-xs font-semibold text-gray-500 mb-1">
                 Ad image URL <span className="text-gray-400 font-normal">(optional — Meta will auto-scrape og:image if blank)</span>

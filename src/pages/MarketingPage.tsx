@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { openCookieSettings } from '../components/ui/CookieConsent'
 import {
-  Zap, ArrowRight, CheckCircle2, Shield, Star, ChevronRight,
+  Zap, ArrowRight, CheckCircle2, Shield, ChevronRight,
   Target, TrendingUp, Megaphone, Users, BarChart2, Bell,
   Globe, Rocket, Eye, Building2, Heart, Home, GraduationCap,
   ShoppingCart, UtensilsCrossed, MousePointerClick, Search,
@@ -12,7 +12,6 @@ const NAV_LINKS = [
   { label: 'How It Works', href: '#how-it-works' },
   { label: 'Industries', href: '#industries' },
   { label: 'Features', href: '#features' },
-  { label: 'Pricing', href: '#pricing' },
   { label: 'Docs', href: '/docs' },
 ]
 
@@ -105,81 +104,6 @@ const FEATURES = [
   { icon: Bell,           label: 'Real-Time Alerts & Insights' },
   { icon: BarChart2,      label: 'Performance Analytics' },
   { icon: MousePointerClick, label: 'Multi-Channel Campaign Launching' },
-]
-
-const PRICING = [
-  {
-    name: 'Starter',
-    price: '29 €',
-    period: '/mo',
-    desc: 'Perfect for small businesses monitoring 1–3 competitors.',
-    features: [
-      '3 competitors monitored',
-      '10 pages per competitor',
-      'Daily crawls',
-      'AI campaign generation',
-      'Google Ads integration',
-      'Email alerts',
-    ],
-    cta: 'Start free trial',
-    highlight: false,
-  },
-  {
-    name: 'Growth',
-    price: '79 €',
-    period: '/mo',
-    desc: 'For growth-focused teams who need real-time competitive intelligence.',
-    features: [
-      '15 competitors monitored',
-      'Unlimited pages',
-      'Hourly crawls',
-      'AI campaign generation',
-      'Google Ads + Meta Ads',
-      'Instant push alerts',
-      'Analytics dashboard',
-      'Priority support',
-    ],
-    cta: 'Start free trial',
-    highlight: true,
-  },
-  {
-    name: 'Agency',
-    price: '199 €',
-    period: '/mo',
-    desc: 'Built for agencies managing multiple client accounts.',
-    features: [
-      'Unlimited competitors',
-      'Unlimited pages',
-      'Real-time crawls',
-      'White-label reports',
-      'Multi-account support',
-      'API access',
-      'Dedicated support',
-    ],
-    cta: 'Contact sales',
-    highlight: false,
-  },
-]
-
-const TESTIMONIALS = [
-  {
-    quote: 'We caught a competitor\'s flash sale within minutes and launched a counter-promotion the same day. We\'ve never moved that fast before.',
-    author: 'Sarah K.',
-    role: 'Head of Marketing, eCommerce Brand',
-    stars: 5,
-  },
-  {
-    quote: 'The AI campaign generator is scary good. It reads the competitor\'s move and writes better ad copy than our own team could in 20 minutes.',
-    author: 'Marcus T.',
-    role: 'PPC Manager, Digital Agency',
-    stars: 5,
-  },
-  {
-    quote: 'Finally a tool that connects the dots — from detecting the threat to launching the response. Everything else just sends you an email.',
-    author: 'Priya M.',
-    role: 'Growth Lead, SaaS Startup',
-    stars: 5,
-  },
 ]
 
 const TAGLINE = 'Detect competitor moves. Launch AI-powered campaigns. Capture more leads.'
@@ -530,91 +454,6 @@ export function MarketingPage() {
         </div>
       </section>
 
-      {/* ── Testimonials ─────────────────────────────────────────────── */}
-      <section className="py-24 px-4 sm:px-6">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-16">
-            <p className="text-sm font-semibold text-primary uppercase tracking-widest mb-3">Results</p>
-            <h2 className="text-3xl sm:text-4xl font-bold text-on-surface tracking-tight">
-              Businesses Growing Faster With DigiPromix AI
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {TESTIMONIALS.map(t => (
-              <div key={t.author} className="bg-white rounded-2xl border border-border-subtle p-6 shadow-soft hover:shadow-soft-md transition-shadow">
-                <div className="flex gap-0.5 mb-4">
-                  {Array.from({ length: t.stars }).map((_, i) => (
-                    <Star key={i} size={14} className="text-yellow-400 fill-yellow-400" />
-                  ))}
-                </div>
-                <p className="text-sm text-on-surface leading-relaxed mb-5">"{t.quote}"</p>
-                <div>
-                  <p className="text-sm font-semibold text-on-surface">{t.author}</p>
-                  <p className="text-xs text-on-surface-variant">{t.role}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── Pricing ──────────────────────────────────────────────────── */}
-      <section id="pricing" className="py-24 px-4 sm:px-6 bg-surface-container-low/60">
-        <div className="max-w-5xl mx-auto">
-          <div className="text-center mb-16">
-            <p className="text-sm font-semibold text-primary uppercase tracking-widest mb-3">Pricing</p>
-            <h2 className="text-3xl sm:text-4xl font-bold text-on-surface tracking-tight">
-              Simple, Transparent Pricing
-            </h2>
-            <p className="mt-4 text-on-surface-variant">Start free. Upgrade when you're ready. No hidden fees.</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-            {PRICING.map(p => (
-              <div
-                key={p.name}
-                className={`rounded-2xl border p-6 transition-shadow ${
-                  p.highlight
-                    ? 'border-primary/30 bg-gradient-to-b from-indigo-tint to-white shadow-soft-lg ring-1 ring-primary/20 relative'
-                    : 'border-border-subtle bg-white shadow-soft hover:shadow-soft-md'
-                }`}
-              >
-                {p.highlight && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-brand text-white text-xs font-bold px-3 py-1 rounded-full">
-                    Most popular
-                  </div>
-                )}
-                <p className="font-bold text-on-surface text-lg">{p.name}</p>
-                <p className="text-xs text-on-surface-variant mt-1 mb-5">{p.desc}</p>
-                <div className="flex items-baseline gap-1 mb-6">
-                  <span className="text-4xl font-bold text-on-surface">{p.price}</span>
-                  <span className="text-on-surface-variant text-sm">{p.period}</span>
-                </div>
-                <ul className="space-y-2.5 mb-7">
-                  {p.features.map(f => (
-                    <li key={f} className="flex items-center gap-2 text-sm text-on-surface-variant">
-                      <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-                <Link
-                  to="/register"
-                  className={`block text-center text-sm font-semibold py-2.5 rounded-xl transition-all ${
-                    p.highlight
-                      ? 'bg-gradient-brand text-white hover:brightness-105 shadow-soft'
-                      : 'bg-white border border-border-subtle text-on-surface hover:bg-surface-container-low'
-                  }`}
-                >
-                  {p.cta}
-                </Link>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ── CTA Banner ───────────────────────────────────────────────── */}
       <section className="py-24 px-4 sm:px-6">
         <div className="max-w-4xl mx-auto">
@@ -667,7 +506,6 @@ export function MarketingPage() {
               <a href="#how-it-works" className="hover:text-on-surface-variant transition-colors">How It Works</a>
               <a href="#industries" className="hover:text-on-surface-variant transition-colors">Industries</a>
               <a href="#features" className="hover:text-on-surface-variant transition-colors">Features</a>
-              <a href="#pricing" className="hover:text-on-surface-variant transition-colors">Pricing</a>
               <Link to="/docs" className="hover:text-on-surface-variant transition-colors">Docs</Link>
               <Link to="/privacy" className="hover:text-on-surface-variant transition-colors">Privacy Policy</Link>
               <Link to="/data-deletion" className="hover:text-on-surface-variant transition-colors">Data Deletion</Link>

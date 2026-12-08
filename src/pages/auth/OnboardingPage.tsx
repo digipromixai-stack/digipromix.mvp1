@@ -107,16 +107,16 @@ export function OnboardingPage() {
   return (
     <AuthLayout title="Set up your business" subtitle="DigiPromix uses this to write your campaigns">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        <Input label="Business name" id="business_name" placeholder="e.g. Müller Immobilien" error={errors.business_name?.message} {...register('business_name')} />
-        <Input label="Website" id="website_url" placeholder="mueller-immobilien.de" error={errors.website_url?.message} {...register('website_url')} />
+        <Input label="Business name" id="business_name" placeholder="e.g. Müller IT Solutions" error={errors.business_name?.message} {...register('business_name')} />
+        <Input label="Website" id="website_url" placeholder="mueller-solutions.de" error={errors.website_url?.message} {...register('website_url')} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input label="Industry" id="industry" placeholder="e.g. Real estate" error={errors.industry?.message} {...register('industry')} />
+          <Input label="Industry" id="industry" placeholder="e.g. IT Consulting" error={errors.industry?.message} {...register('industry')} />
           <Input label="City" id="city" placeholder="e.g. Berlin" error={errors.city?.message} {...register('city')} />
         </div>
-        <Input label="Main offer" id="main_offer" placeholder="e.g. Free property valuation within 48 hours" error={errors.main_offer?.message} {...register('main_offer')} />
-        <Input label="Selling point (one sentence)" id="selling_point" placeholder="e.g. No hidden broker fees, local experts since 2005" error={errors.selling_point?.message} {...register('selling_point')} />
+        <Input label="Main offer" id="main_offer" placeholder="e.g. Free 30-minute initial consultation" error={errors.main_offer?.message} {...register('main_offer')} />
+        <Input label="Selling point (one sentence)" id="selling_point" placeholder="e.g. Certified local specialists with transparent fixed pricing" error={errors.selling_point?.message} {...register('selling_point')} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Input label="Landing page URL (optional)" id="default_landing_page_url" placeholder="mueller-immobilien.de/angebot" error={errors.default_landing_page_url?.message} {...register('default_landing_page_url')} />
+          <Input label="Landing page URL (optional)" id="default_landing_page_url" placeholder="mueller-solutions.de/offer" error={errors.default_landing_page_url?.message} {...register('default_landing_page_url')} />
           <Input label="Typical deal value (€)" id="value_per_lead" type="number" error={errors.value_per_lead?.message} {...register('value_per_lead', { valueAsNumber: true })} />
         </div>
 

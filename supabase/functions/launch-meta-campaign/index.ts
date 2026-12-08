@@ -202,11 +202,14 @@ Deno.serve(async (req) => {
 
     const reqBody = await req.json().catch(() => ({}))
     const { campaign_id, daily_budget_usd, landing_page_url, image_url,
-            target_countries, age_min, age_max } = reqBody as {
+            existing_post_id, target_countries, age_min, age_max } = reqBody as {
       campaign_id?: string; daily_budget_usd?: number; landing_page_url?: string; image_url?: string
-      target_countries?: string[]; age_min?: number; age_max?: number
+      existing_post_id?: string; target_countries?: string[]; age_min?: number; age_max?: number
     }
     if (!campaign_id) return json({ error: 'campaign_id required' }, 400)
+    const existingPostId = typeof existing_post_id === 'string' && existing_post_id.trim()
+      ? existing_post_id.trim()
+      : null
 
     // Targeting — request body wins, then env-var defaults
     const targetCountries = (Array.isArray(target_countries) && target_countries.length > 0)
@@ -219,11 +222,13 @@ Deno.serve(async (req) => {
       .from('campaigns').select('*').eq('id', campaign_id).eq('user_id', user.id).single()
     if (campErr || !campaign) return json({ error: 'Campaign not found' }, 404)
 
-    const copyProblems = await checkAdCopy(admin, user.id, campaign)
-    if (copyProblems.length > 0) {
-      const msg = adCopyErrorMessage(copyProblems)
-      await admin.from('campaigns').update({ meta_error: msg }).eq('id', campaign_id)
-      return json({ error: msg, problems: copyProblems }, 422)
+    if (!existingPostId) {
+      const copyProblems = await checkAdCopy(admin, user.id, campaign)
+      if (copyProblems.length > 0) {
+        const msg = adCopyErrorMessage(copyProblems)
+        await admin.from('campaigns').update({ meta_error: msg }).eq('id', campaign_id)
+        return json({ error: msg, problems: copyProblems }, 422)
+      }
     }
 
     // Fetch Meta integration
@@ -244,12 +249,12 @@ Deno.serve(async (req) => {
 
     // ── Validate inputs before hitting Meta ──────────────────────────────
     const adUrlRaw = landing_page_url ?? campaign.landing_page_url
-    if (!isValidHttpUrl(adUrlRaw)) {
+    if (!existingPostId && !isValidHttpUrl(adUrlRaw)) {
       const msg = 'Landing page URL is missing or invalid. Set a real https:// URL on the campaign before launching.'
       await admin.from('campaigns').update({ meta_error: msg }).eq('id', campaign_id)
       return json({ error: msg }, 400)
     }
-    const adUrl = (adUrlRaw as string).trim()
+    const adUrl = isValidHttpUrl(adUrlRaw) ? adUrlRaw.trim() : ''
 
     // Daily budget — user provides amount in account currency (not always USD).
     // The Meta API treats this as the smallest currency unit (cents / paise).
@@ -382,43 +387,47 @@ Deno.serve(async (req) => {
 
     const adSetId = adSet.id!
 
-    // ── 3. Resolve the ad image ──────────────────────────────────────────
-    // Priority: explicit image_url param → og:image on landing page → default.
-    // HEAD-check every candidate to avoid Meta subcode 1487833 ("image could
-    // not be downloaded") when the og:image URL points to a 404.
-    async function pickImage(): Promise<string> {
-      if (image_url && isValidHttpUrl(image_url) && isMetaCompatibleImage(image_url)) {
-        if (await isImageReachable(image_url.trim())) return image_url.trim()
-      }
-      const scraped = await scrapePageImage(adUrl)
-      if (scraped && await isImageReachable(scraped)) return scraped
-      // Last-resort default. If even this fails, Meta will surface the error.
-      return DEFAULT_AD_IMAGE
-    }
-    const resolvedImage = await pickImage()
+    // ── 3 & 4. Create Ad Creative (existing Page post OR new link ad) ──
+    const urlTags = `utm_source=facebook&utm_medium=paid_social&utm_campaign=${campaign_id}&utm_content={{ad.id}}`
+    let resolvedImage = ''
+    let creativePayload: Record<string, unknown>
 
-    // ── 4. Create Ad Creative ────────────────────────────────────────────
-    // Note: degrees_of_freedom_spec.standard_enhancements was deprecated by
-    // Meta (subcode 3858504). Individual features can be opted into per
-    // https://fburl.com/hyth50xo — but they're optional, so we omit them.
-    const message = (campaign.social_copy ?? campaign.ad_copy ?? campaign.headline) as string
-    const creative = await metaPost(`/${accountId}/adcreatives`, token, {
-      name: `${campaign.campaign_name} – Creative`,
-      // Appended by Meta to every click so submit-lead can attribute the lead.
-      // utm_campaign carries our campaign id so the lead links back to it.
-      url_tags: `utm_source=facebook&utm_medium=paid_social&utm_campaign=${campaign_id}&utm_content={{ad.id}}`,
-      object_story_spec: {
-        page_id: pageId,
-        link_data: {
-          message,
-          link:        adUrl,
-          name:        campaign.headline,
-          description: campaign.offer ?? campaign.ad_copy ?? '',
-          picture:     resolvedImage,    // explicit image so Meta doesn't try to auto-scrape SVG/missing
-          call_to_action: { type: 'LEARN_MORE', value: { link: adUrl } },
+    if (existingPostId) {
+      creativePayload = {
+        name:            `${campaign.campaign_name} – Creative`,
+        url_tags:        urlTags,
+        object_story_id: existingPostId,
+      }
+    } else {
+      async function pickImage(): Promise<string> {
+        if (image_url && isValidHttpUrl(image_url) && isMetaCompatibleImage(image_url)) {
+          if (await isImageReachable(image_url.trim())) return image_url.trim()
+        }
+        const scraped = await scrapePageImage(adUrl)
+        if (scraped && await isImageReachable(scraped)) return scraped
+        return DEFAULT_AD_IMAGE
+      }
+      resolvedImage = await pickImage()
+
+      const message = (campaign.social_copy ?? campaign.ad_copy ?? campaign.headline) as string
+      creativePayload = {
+        name:     `${campaign.campaign_name} – Creative`,
+        url_tags: urlTags,
+        object_story_spec: {
+          page_id: pageId,
+          link_data: {
+            message,
+            link:        adUrl,
+            name:        campaign.headline,
+            description: campaign.offer ?? campaign.ad_copy ?? '',
+            picture:     resolvedImage,    // explicit image so Meta doesn't try to auto-scrape SVG/missing
+            call_to_action: { type: 'LEARN_MORE', value: { link: adUrl } },
+          },
         },
-      },
-    })
+      }
+    }
+
+    const creative = await metaPost(`/${accountId}/adcreatives`, token, creativePayload)
 
     if (creative.error) {
       const { msg, tokenExpired, pendingAction, detail } = formatMetaError(creative.error)

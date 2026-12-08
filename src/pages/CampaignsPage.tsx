@@ -6,8 +6,9 @@ import {
   Target, Brain, X, Check, ChevronDown, ChevronUp, BarChart2, Pencil,
   Settings, BarChart, LayoutList, Columns, Mail,
 } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Modal } from '../components/ui/Modal'
+import { CampaignModal } from '../components/campaigns/CampaignModal'
 import { useToast } from '../components/ui/Toast'
 import { Spinner } from '../components/ui/Spinner'
 import { EmptyState } from '../components/ui/EmptyState'
@@ -366,20 +367,26 @@ function MetricsPanel({ campaign }: { campaign: Campaign }) {
   const platformLabel = [isMeta && 'Meta Ads', isGoogle && 'Google Ads'].filter(Boolean).join(' + ') || 'Ad Platform'
 
   const sym = useCampaignCurrencySymbol(campaign)
-  const spend = `${formatDecimal(m?.has_data ? m.total_spend : 0)} ${sym}`
-  const clicks = m?.has_data ? fmt(m.total_clicks) : '0'
+  const spend       = `${formatDecimal(m?.has_data ? m.total_spend : 0)} ${sym}`
+  const clicks      = m?.has_data ? fmt(m.total_clicks) : '0'
   const impressions = m?.has_data ? fmt(m.total_impressions) : '0'
-  const ctr = `${formatDecimal(m?.has_data && m.avg_ctr != null ? m.avg_ctr : 0, 1)} %`
-  const latestDate = m?.rows[0]?.date
+  const reach       = m?.has_data ? fmt(m.total_reach) : '0'
+  const ctr         = `${formatDecimal(m?.has_data && m.avg_ctr != null ? m.avg_ctr : 0, 1)} %`
+  const cpc         = m?.has_data && m.avg_cpc != null ? `${formatDecimal(m.avg_cpc)} ${sym}` : `0,00 ${sym}`
+  const conversions = m?.has_data ? fmt(m.total_conversions) : '0'
+  const lastUpdated = m?.last_updated
 
   return (
     <div className="mt-2">
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
         {[
-          { label: 'Spend',       value: spend,       color: 'text-on-surface' },
-          { label: 'Clicks',      value: clicks,      color: 'text-primary' },
           { label: 'Impressions', value: impressions, color: 'text-on-surface-variant' },
+          { label: 'Reach',       value: reach,       color: 'text-on-surface' },
+          { label: 'Clicks',      value: clicks,      color: 'text-primary' },
+          { label: 'Spend',       value: spend,       color: 'text-on-surface' },
           { label: 'CTR',         value: ctr,         color: 'text-success' },
+          { label: 'CPC',         value: cpc,         color: 'text-on-surface' },
+          { label: 'Conversions', value: conversions, color: 'text-primary' },
         ].map(({ label, value, color }) => (
           <div key={label} className="bg-surface-container-low rounded-lg p-1.5 text-center">
             <div className="text-[9px] uppercase tracking-wide text-on-surface-variant">{label}</div>
@@ -389,8 +396,8 @@ function MetricsPanel({ campaign }: { campaign: Campaign }) {
       </div>
       <div className="flex items-center gap-2 mt-1.5">
         <SourceTag source="live" label={`${platformLabel} · Insights API`} />
-        {latestDate ? (
-          <span className="text-[10px] text-on-surface-variant">Updated {timeAgo(latestDate)}</span>
+        {lastUpdated ? (
+          <span className="text-[10px] text-on-surface-variant">Last updated {timeAgo(lastUpdated)}</span>
         ) : (
           <span className="text-[10px] text-on-surface-variant">Synced with {platformLabel} API</span>
         )}
@@ -398,7 +405,7 @@ function MetricsPanel({ campaign }: { campaign: Campaign }) {
           <button
             type="button"
             disabled={refreshing}
-            title={`Fetch the latest impressions, clicks, spend and CTR from ${platformLabel} now`}
+            title={`Fetch the latest impressions, reach, clicks, spend, CTR, CPC and conversions from ${platformLabel} now`}
             onClick={() => refreshMetrics(campaign.id, {
               onSuccess: (r) => toast(
                 r.metrics_ingested ? `Metrics refreshed from ${platformLabel}` : `${platformLabel} returned no delivery data yet for this campaign`,
@@ -409,7 +416,7 @@ function MetricsPanel({ campaign }: { campaign: Campaign }) {
             className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-primary hover:underline disabled:opacity-50"
           >
             <RefreshCw size={10} className={refreshing ? 'animate-spin' : ''} />
-            {refreshing ? 'Refreshing…' : `Refresh from ${isMeta && !isGoogle ? 'Meta' : isGoogle && !isMeta ? 'Google' : 'platforms'}`}
+            {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         )}
       </div>
@@ -723,6 +730,7 @@ export function CampaignsPage() {
   const [filter, setFilter] = useState<CampaignStatus | 'all'>('all')
   const [view, setView] = useState<'list' | 'kanban'>('kanban')
   const [searchQuery, setSearchQuery] = useState('')
+  const [newCampaignOpen, setNewCampaignOpen] = useState(false)
   const [activatingCampaign, setActivatingCampaign] = useState<Campaign | null>(null)
   const { mutate: updateStatus, isPending: activating } = useUpdateCampaignStatus()
   const { toast } = useToast()
@@ -764,13 +772,14 @@ export function CampaignsPage() {
       {/* Toolbar — primary action up front, matching the reference layout */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <Link
-            to="/interception"
+          <button
+            type="button"
+            onClick={() => setNewCampaignOpen(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white text-sm font-bold rounded-xl hover:opacity-90 transition-colors shadow-soft shrink-0"
           >
             <Plus size={14} />
             New Campaign
-          </Link>
+          </button>
 
           <div className="flex items-center rounded-xl border border-outline-variant bg-surface-card overflow-hidden shrink-0">
             <button
@@ -862,6 +871,8 @@ export function CampaignsPage() {
           isPending={activating}
         />
       )}
+
+      <CampaignModal open={newCampaignOpen} onClose={() => setNewCampaignOpen(false)} />
     </div>
   )
 }

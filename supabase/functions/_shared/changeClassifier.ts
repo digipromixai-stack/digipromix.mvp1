@@ -31,6 +31,7 @@ export interface ChangeClassification {
   promo_codes?: string[]
   action_recommended?: string
   is_coordinated?: boolean  // set externally by detect-changes after DB query
+  new_line_count?: number
 }
 
 // ── URL path patterns ─────────────────────────────────────────────────────
@@ -170,5 +171,6 @@ export function classifyChange(
     severity: 'low',
     title: `Content updated on ${hostname}`,
     description: `Page content changed (~${newLineCount} new lines).`,
+    new_line_count: newLineCount,
   }
 }

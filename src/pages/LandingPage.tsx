@@ -4,11 +4,11 @@
  * Layout: two-column (hero left · sticky form right) on desktop, stacked on mobile.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import {
   Loader2, CheckCircle2, AlertTriangle, Zap, Heart, Home,
   GraduationCap, Wrench, Shield, Lock, Clock, ArrowRight,
-  User, Mail, Phone, MessageSquare, Star, Gift,
+  User, Mail, Phone, MessageSquare, Gift,
 } from 'lucide-react'
 import { supabase, invokeFunction } from '../lib/supabase'
 import { initAdTracking, trackLeadConversion } from '../lib/adTracking'
@@ -252,35 +252,6 @@ const TEMPLATE_BENEFITS: Record<LandingTemplate, string[]> = {
   'local-services': ['Same-day service appointments', 'Fully licensed and insured team', 'Free on-site estimate included'],
 }
 
-// ── Template testimonials ─────────────────────────────────────────────────────
-const TEMPLATE_TESTIMONIALS: Record<LandingTemplate, Array<{ name: string; quote: string; initial: string }>> = {
-  'default':        [
-    { initial: 'S', name: 'Sarah M.',   quote: 'Doubled our leads in 2 weeks. Incredible results!' },
-    { initial: 'J', name: 'James K.',   quote: 'Best ROI we\'ve ever seen from any marketing tool.' },
-    { initial: 'R', name: 'Riya P.',    quote: 'Setup was instant. The team was super responsive.' },
-  ],
-  'healthcare':     [
-    { initial: 'A', name: 'Anita D.',   quote: 'Got 3 new patients in the first week. Highly recommend.' },
-    { initial: 'M', name: 'Michael T.', quote: 'Easy booking process and professional staff. 5 stars.' },
-    { initial: 'P', name: 'Priya S.',   quote: 'Same-day appointment was a lifesaver. Thank you!' },
-  ],
-  'real-estate':    [
-    { initial: 'K', name: 'Karan R.',   quote: 'Sold my property 40% faster than expected. Amazing service.' },
-    { initial: 'L', name: 'Laura B.',   quote: 'Free valuation saved me thousands. Couldn\'t be happier.' },
-    { initial: 'D', name: 'David N.',   quote: 'Expert guidance throughout the whole process. Top notch.' },
-  ],
-  'education':      [
-    { initial: 'T', name: 'Tanya G.',   quote: 'Passed my certification exam on the first try. Thank you!' },
-    { initial: 'O', name: 'Omar F.',    quote: 'Flexible schedule made it possible to learn while working.' },
-    { initial: 'H', name: 'Hannah L.',  quote: 'The free trial convinced me immediately. Worth every penny.' },
-  ],
-  'local-services': [
-    { initial: 'V', name: 'Vikram S.',  quote: 'Same-day service, fair price, and zero hassle. Perfect.' },
-    { initial: 'C', name: 'Claire W.',  quote: 'Team was on time and professional from start to finish.' },
-    { initial: 'N', name: 'Nadia E.',   quote: 'Free estimate was accurate. No hidden surprises at all.' },
-  ],
-}
-
 // ── Engagement tracker ────────────────────────────────────────────────────────
 // MVP 2.0 Lead Intent Scoring inputs. Captured passively on the landing page
 // and sent with the lead submission so the backend can classify HOT/MEDIUM/LOW.
@@ -365,8 +336,10 @@ export function LandingPage() {
       .from('campaigns').select('*').eq('slug', slug).eq('published', true).single()
       .then(({ data, error }) => {
         if (error || !data) { setState('not_found'); return }
-        setCampaign(data as Campaign)
+        const loaded = data as Campaign
+        setCampaign(loaded)
         setState('ready')
+        document.title = loaded.landing_page_title || loaded.headline || loaded.campaign_name || 'DigiPromix AI'
         // Track page view — non-blocking, best-effort
         supabase.rpc('increment_campaign_views_count', { campaign_id_param: data.id })
           .then(() => {}) // fire-and-forget
@@ -469,17 +442,6 @@ export function LandingPage() {
             {/* ───── Left: Hero content ───── */}
             <div>
 
-              {/* Badge */}
-              <div className={`inline-flex items-center gap-2 mb-8 px-4 py-2 rounded-full border ${t.badgeBg} ${t.badgeBorder}`}>
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
-                </span>
-                <span className={`text-xs font-semibold tracking-wide ${t.badgeText}`}>
-                  Limited Time Offer
-                </span>
-              </div>
-
               {/* Headline */}
               <h1 className={`text-4xl sm:text-5xl lg:text-[56px] font-black tracking-tight leading-[1.05] mb-6 ${t.headline}`}>
                 {campaign?.landing_page_title ?? campaign?.headline ?? 'An Exclusive Offer Just for You'}
@@ -494,17 +456,11 @@ export function LandingPage() {
 
               {/* Offer pill */}
               {campaign?.offer && (
-                <div className={`inline-flex items-center gap-2.5 bg-gradient-to-r ${t.offerGrad} text-white font-bold px-6 py-3.5 rounded-2xl shadow-lg mb-4 text-sm`}>
+                <div className={`inline-flex items-center gap-2.5 bg-gradient-to-r ${t.offerGrad} text-white font-bold px-6 py-3.5 rounded-2xl shadow-lg mb-8 text-sm`}>
                   <span className="text-lg">🎯</span>
                   {campaign.offer}
                 </div>
               )}
-
-              {/* Urgency scarcity block */}
-              <div className={`flex items-center gap-2 mb-6 px-4 py-3 rounded-xl border ${t.urgencyBg} ${t.urgencyBorder}`}>
-                <Clock size={14} className={`${t.urgencyIcon} shrink-0`} />
-                <span className={`text-sm font-semibold ${t.urgencyText}`}>Limited availability — offer expires soon</span>
-              </div>
 
               {/* Benefit bullets */}
               <div className="space-y-3.5 mb-8">
@@ -516,45 +472,6 @@ export function LandingPage() {
                     <span className={`text-sm font-medium ${t.body}`}>{b}</span>
                   </div>
                 ))}
-              </div>
-
-              {/* Testimonials strip */}
-              <div className="flex gap-3 mb-8 overflow-x-auto pb-1 -mx-1 px-1">
-                {TEMPLATE_TESTIMONIALS[tpl].map((t_item, i) => (
-                  <div key={i} className={`flex-shrink-0 w-48 rounded-2xl p-3 border ${t.trustBg} ${t.trustBorder}`}>
-                    <div className="flex gap-0.5 mb-1.5">
-                      {[...Array(5)].map((_, s) => (
-                        <Star key={s} size={10} className="text-amber-400 fill-amber-400" />
-                      ))}
-                    </div>
-                    <p className={`text-xs leading-snug mb-2 ${t.body}`}>"{t_item.quote}"</p>
-                    <div className="flex items-center gap-1.5">
-                      <div className={`w-5 h-5 rounded-full ${t.bulletDot} flex items-center justify-center text-[9px] font-bold text-white`}>
-                        {t_item.initial}
-                      </div>
-                      <span className={`text-[10px] font-medium ${t.body}`}>{t_item.name}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Social proof */}
-              <div className={`inline-flex items-center gap-3 px-4 py-3 rounded-2xl ${t.trustBg} border ${t.trustBorder}`}>
-                {/* Avatar stack */}
-                <div className="flex -space-x-2 shrink-0">
-                  {['bg-blue-400','bg-emerald-400','bg-purple-400','bg-rose-400'].map((bg, i) => (
-                    <div
-                      key={i}
-                      className={`w-7 h-7 rounded-full ${bg} border-2 ${t.avatarBorder} flex items-center justify-center text-[9px] text-white font-bold`}
-                    >
-                      {String.fromCharCode(65 + i)}
-                    </div>
-                  ))}
-                </div>
-                <div>
-                  <p className={`text-xs font-bold ${t.headline}`}>500+ businesses already claimed this</p>
-                  <p className={`text-xs ${t.body}`}>Join them — spots filling fast</p>
-                </div>
               </div>
 
             </div>
@@ -622,7 +539,7 @@ export function LandingPage() {
                       <div className="relative">
                         <Phone size={13} className={`absolute left-3.5 top-1/2 -translate-y-1/2 ${t.iconColor}`} />
                         <input type="tel" value={phone} onChange={e => setPhone(e.target.value)}
-                          placeholder="+1 555 000 0000" className={inputBase} />
+                          placeholder="+49 …" className={inputBase} />
                       </div>
                     </div>
 
@@ -685,11 +602,15 @@ export function LandingPage() {
 
         {/* ── Footer ── */}
         <footer className={`border-t ${t.divider} px-6 py-5`}>
-          <div className="max-w-6xl mx-auto text-center">
+          <div className="max-w-6xl mx-auto text-center space-y-2">
             <p className={`text-[11px] ${t.trustText}`}>
               By submitting this form you agree to be contacted about this offer.
               Your data is kept private and will never be sold or shared.
             </p>
+            <div className={`flex items-center justify-center gap-4 text-[11px] ${t.trustText}`}>
+              <Link to="/impressum" className="underline hover:opacity-80">Impressum</Link>
+              <Link to="/privacy" className="underline hover:opacity-80">Privacy Policy</Link>
+            </div>
           </div>
         </footer>
 

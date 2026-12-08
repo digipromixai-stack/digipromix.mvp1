@@ -45,11 +45,12 @@ function RouteMetaSync() {
 
   useEffect(() => {
     const match = PUBLIC_PAGES.find((p) => p.path === pathname)
-    const title = match?.title ?? DEFAULT_PAGE_META.title
     const canonical = match?.canonical ?? `${window.location.origin}${pathname}`
     const description = match?.description ?? DEFAULT_PAGE_META.description
 
-    document.title = title
+    if (!pathname.startsWith('/lp/')) {
+      document.title = match?.title ?? DEFAULT_PAGE_META.title
+    }
     const canonicalEl = document.querySelector('link[rel="canonical"]')
     if (canonicalEl) canonicalEl.setAttribute('href', canonical)
     const descEl = document.querySelector('meta[name="description"]')

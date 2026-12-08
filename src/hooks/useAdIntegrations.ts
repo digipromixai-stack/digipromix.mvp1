@@ -9,6 +9,8 @@ export interface AdIntegration {
   account_name: string | null
   page_id: string | null
   page_name: string | null
+  business_id?: string | null
+  business_name?: string | null
   token_expires_at: string | null
   currency: string | null
   is_active: boolean
@@ -20,10 +22,19 @@ export function useAdIntegrations() {
   return useQuery<AdIntegration[]>({
     queryKey: ['ad_integrations'],
     queryFn: async () => {
+      const baseCols = 'id, user_id, platform, account_id, account_name, page_id, page_name, token_expires_at, currency, is_active, created_at, updated_at'
       const { data, error } = await supabase
         .from('ad_integrations')
-        .select('id, user_id, platform, account_id, account_name, page_id, page_name, token_expires_at, currency, is_active, created_at, updated_at')
+        .select(`${baseCols}, business_id, business_name`)
         .order('updated_at', { ascending: false })
+      if (error && (error.message?.includes('business_id') || error.message?.includes('business_name'))) {
+        const fallback = await supabase
+          .from('ad_integrations')
+          .select(baseCols)
+          .order('updated_at', { ascending: false })
+        if (fallback.error) throw fallback.error
+        return (fallback.data ?? []) as AdIntegration[]
+      }
       if (error) throw error
       return (data ?? []) as AdIntegration[]
     },

@@ -8,6 +8,7 @@ import { Spinner } from '../components/ui/Spinner'
 import { CampaignModal } from '../components/campaigns/CampaignModal'
 import { useDetectedChanges } from '../hooks/useDetectedChanges'
 import { useCampaigns } from '../hooks/useCampaigns'
+import { useMetaIntegration, useGoogleAdsIntegration, minDailyForCurrency } from '../hooks/useAdIntegrations'
 import { timeAgo } from '../lib/utils'
 import type { Campaign, DetectedChangeWithCompetitor, Opportunity } from '../types/database.types'
 import { SourceTag, InfoTooltip } from '../components/ui/MetricMeta'
@@ -52,20 +53,37 @@ function getInitial(name = '') { return (name[0] ?? '?').toUpperCase() }
 
 function genHeadlines(c: DetectedChangeWithCompetitor): [string, string] {
   const t = c.change_type
+  const industry = c.competitors?.industry?.trim()
+  const comp = c.competitors?.name?.trim()
   if (t === 'price_change')
-    return ['Best Value Guarantee — Premium Quality for Less', 'Transparent Pricing & Fair Deals for You']
+    return ['Transparent Pricing & Clear Value', 'Compare Plans Built for Reliability']
   if (t === 'promotion' || t === 'campaign_launch')
-    return ['Special Seasonal Savings — Claim Your Benefit', 'Switch to Premium Quality with Extra Value']
+    return ['Stand Out with a Dedicated Offer', 'Win Active Buyers with Proven Value']
   if (t === 'new_landing_page')
-    return ['Discover the Smarter Choice in the Market', 'High Quality Services Designed for You']
-  return ['Market Advantage Offer — Switch & Save', 'Your Trusted Alternative with Better Value']
+    return ['Discover the Smarter Choice in Your Market', 'Solutions Tailored to Your Goals']
+  if (industry) {
+    return [
+      `Trusted ${industry} Solutions — Ready to Start`,
+      comp ? `Respond to ${comp} with Clear Value` : `Direct ${industry} Response Campaign`,
+    ]
+  }
+  return [
+    comp ? `Stand Out from ${comp} with Clear Value` : 'Direct Response Campaign',
+    'Capture Active Demand with Proven Quality',
+  ]
 }
 
 function genPrimaryText(c: DetectedChangeWithCompetitor): string {
-  if (c.description && !/new promotional content/i.test(c.description)) {
-    return c.description.length > 180 ? c.description.slice(0, 177) + '…' : c.description
+  const desc = (c.description ?? '').trim()
+  if (
+    !desc ||
+    /new promotional content/i.test(desc) ||
+    /^Page content changed\s*\(/i.test(desc) ||
+    /^Minor text update/i.test(desc)
+  ) {
+    return ''
   }
-  return 'Market dynamics just shifted. Now is the ideal moment to capture active buyers with a compelling, benefit-driven value proposition.'
+  return desc.length > 180 ? desc.slice(0, 177) + '…' : desc
 }
 
 function genOffer(c: DetectedChangeWithCompetitor): string {
@@ -228,6 +246,8 @@ export function InterceptionPage() {
   const { data: changes = [], isLoading } = useDetectedChanges({ limit: 100 })
   const { data: campaigns = [] }          = useCampaigns()
   const { data: opportunities = [] }      = useOpportunities({ limit: 200 })
+  const { metaIntegration }               = useMetaIntegration()
+  const { googleIntegration }             = useGoogleAdsIntegration()
 
   // score-opportunities links each opportunity to its source change (and to
   // sibling changes it was grouped with)
@@ -250,7 +270,12 @@ export function InterceptionPage() {
   }, [campaigns])
 
   const visibleSignals = useMemo(() => {
-    let list = changes
+    let list = changes.filter(c => {
+      if (c.change_type === 'content_change' && /~\s*0\s+new lines/i.test(c.description ?? '')) {
+        return false
+      }
+      return true
+    })
     if (signalFilter === 'high') list = list.filter(c => c.severity === 'high')
     else if (signalFilter !== 'all') list = list.filter(c => c.change_type === signalFilter)
     return list.slice(0, 50)
@@ -325,21 +350,39 @@ export function InterceptionPage() {
         </div>
       )}
 
-      {/* Campaign modal — pre-filled with AI-generated content */}
-      {interceptTarget && targetHeadlines && (
-        <CampaignModal
-          change={interceptTarget}
-          open
-          onClose={() => setInterceptTarget(null)}
-          counterHint={{
-            budget:      interceptTarget.severity === 'high' ? 180 : interceptTarget.severity === 'medium' ? 140 : 100,
-            channels:    ['meta', 'google'],
-            headline:    targetHeadlines[0],
-            primaryText: genPrimaryText(interceptTarget),
-            offer:       genOffer(interceptTarget),
-          }}
-        />
-      )}
+      {/* Campaign modal — pre-filled with connected channels + realistic default budget */}
+      {interceptTarget && targetHeadlines && (() => {
+        const opp = opportunityByChangeId.get(interceptTarget.id)
+        const minMeta = minDailyForCurrency(metaIntegration?.currency)
+        const fallbackBudget = Math.max(minMeta * 5, 5)
+        const connectedChannels = [
+          metaIntegration ? 'meta' : null,
+          googleIntegration ? 'google' : null,
+        ].filter(Boolean) as string[]
+        return (
+          <CampaignModal
+            change={interceptTarget}
+            open
+            onClose={() => setInterceptTarget(null)}
+            opportunityHint={opp ? {
+              title: opp.title,
+              recommended_budget: opp.recommended_budget,
+              expected_leads: opp.expected_leads,
+              estimated_cpc: opp.estimated_cpc,
+              estimated_cpl: opp.estimated_cpl,
+              confidence: opp.confidence,
+              industry: opp.industry,
+            } : undefined}
+            counterHint={{
+              budget:      opp?.recommended_budget ?? fallbackBudget,
+              channels:    connectedChannels.length > 0 ? connectedChannels : ['meta'],
+              headline:    targetHeadlines[0],
+              primaryText: genPrimaryText(interceptTarget),
+              offer:       genOffer(interceptTarget),
+            }}
+          />
+        )
+      })()}
     </div>
   )
 }

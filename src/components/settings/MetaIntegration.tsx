@@ -105,13 +105,12 @@ export function MetaIntegration() {
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-green-800">Connected</p>
                   <p className="text-xs text-green-700 mt-0.5 truncate">
-                    Ad account: <span className="font-mono">{metaIntegration.account_name ?? metaIntegration.account_id}</span>
+                    {[
+                      metaIntegration.business_name ? `Business: ${metaIntegration.business_name}` : null,
+                      `Page: ${metaIntegration.page_name ?? 'None'}`,
+                      `Ad account: ${metaIntegration.account_name ?? metaIntegration.account_id}`,
+                    ].filter(Boolean).join(' · ')}
                   </p>
-                  {metaIntegration.page_name && (
-                    <p className="text-xs text-green-700 truncate">
-                      Page: {metaIntegration.page_name}
-                    </p>
-                  )}
                   {tokenExpiry && (
                     <p className={`text-xs mt-1 ${isExpiringSoon ? 'text-yellow-700' : 'text-green-600'}`}>
                       Token expires {tokenExpiry.toLocaleDateString('de-DE')}

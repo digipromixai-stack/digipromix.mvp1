@@ -164,9 +164,63 @@ Deno.serve(async (req) => {
       return json(assets)
     }
 
+    // ── FETCH published Page posts ("Use an existing post") ────────
+    if (action === 'page_posts') {
+      const { data: integration } = await admin
+        .from('ad_integrations')
+        .select('access_token, page_id')
+        .eq('user_id', user.id)
+        .eq('platform', 'meta')
+        .eq('is_active', true)
+        .maybeSingle()
+
+      if (!integration?.access_token) {
+        return json({ error: 'Connect your Meta account in Settings first.' }, 400)
+      }
+
+      const targetPageId = (body.page_id as string | undefined) || (integration.page_id as string | undefined)
+      if (!targetPageId) {
+        return json({ error: 'No Facebook Page is linked to your Meta connection.' }, 400)
+      }
+
+      const userToken = integration.access_token as string
+      // Exchange for a Page Access Token so /{page-id}/published_posts works reliably
+      let pageToken = userToken
+      try {
+        const pageInfo = await graphGet(`/${targetPageId}?fields=access_token`, userToken)
+        if (typeof pageInfo?.access_token === 'string' && pageInfo.access_token) {
+          pageToken = pageInfo.access_token
+        }
+      } catch { /* fall back to user token */ }
+
+      const postsData = await graphGet(
+        `/${targetPageId}/published_posts?fields=id,message,created_time,full_picture,permalink_url&limit=20`,
+        pageToken,
+      )
+      if (postsData?.error) {
+        return json({ error: postsData.error.message ?? 'Failed to fetch Page posts' }, 400)
+      }
+
+      return json({
+        page_id: targetPageId,
+        posts: (postsData?.data as unknown[] | undefined) ?? [],
+      })
+    }
+
     // ── SAVE chosen account ────────────────────────────────────────
     if (action === 'save') {
-      const { access_token, account_id, account_name, page_id, page_name, expires_at, currency, meta_user_id } = body
+      const {
+        access_token,
+        account_id,
+        account_name,
+        page_id,
+        page_name,
+        business_id,
+        business_name,
+        expires_at,
+        currency,
+        meta_user_id,
+      } = body
       if (!access_token || !account_id) return json({ error: 'access_token and account_id required' }, 400)
 
       let resolvedMetaUserId: string | null = meta_user_id ?? null
@@ -192,7 +246,7 @@ Deno.serve(async (req) => {
         }
       }
 
-      const upsertPayload = {
+      const upsertPayload: Record<string, unknown> = {
         user_id: user.id,
         platform: 'meta',
         access_token,
@@ -200,28 +254,34 @@ Deno.serve(async (req) => {
         account_name: account_name ?? null,
         page_id: page_id ?? null,
         page_name: page_name ?? null,
+        business_id: business_id ?? null,
+        business_name: business_name ?? null,
         token_expires_at: expires_at ?? null,
         currency: acctCurrency,
         meta_user_id: resolvedMetaUserId,
         is_active: true,
       }
 
-      let { error } = await admin.from('ad_integrations').upsert(
-        upsertPayload,
-        { onConflict: 'user_id,platform' }
-      )
-      // Fallback if migration 022 (meta_user_id column) hasn't been applied yet
-      if (error && error.message?.includes('meta_user_id')) {
-        const { meta_user_id: _omitted, ...withoutMetaUserId } = upsertPayload
-        void _omitted
-        const retry = await admin.from('ad_integrations').upsert(
-          withoutMetaUserId,
-          { onConflict: 'user_id,platform' }
+      // Retry gracefully if newer optional columns aren't migrated yet
+      let error: { message?: string } | null = null
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const res = await admin.from('ad_integrations').upsert(
+          upsertPayload,
+          { onConflict: 'user_id,platform' },
         )
-        error = retry.error
+        error = res.error
+        if (!error) break
+        let stripped = false
+        for (const col of ['meta_user_id', 'business_id', 'business_name']) {
+          if (error.message?.includes(col) && col in upsertPayload) {
+            delete upsertPayload[col]
+            stripped = true
+          }
+        }
+        if (!stripped) break
       }
 
-      if (error) return json({ error: error.message }, 500)
+      if (error) return json({ error: error.message ?? 'Failed to save integration' }, 500)
       return json({ success: true, currency: acctCurrency })
     }
 

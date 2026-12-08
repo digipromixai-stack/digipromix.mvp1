@@ -277,6 +277,16 @@ Deno.serve(async (req: Request) => {
     classification.promo_keywords = []
   }
 
+  // Drop empty/zero-line content changes (e.g. HTML whitespace / cache-buster diffs)
+  // so they don't flood Opportunities or Counter Campaigns.
+  if (
+    classification.change_type === 'content_change' &&
+    (classification.new_line_count ?? 1) <= 0 &&
+    ((aiSummary?.added_content as unknown[] | undefined)?.length ?? 0) === 0
+  ) {
+    return jsonResponse({ skipped: true, reason: 'no_meaningful_line_diff' })
+  }
+
   // Generate diff — store to Storage only when both snapshots have HTML available
   const diff     = bestDiff(beforeLines, afterLines)
   const diffText = formatDiffAsText(diff)

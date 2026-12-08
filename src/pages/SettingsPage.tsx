@@ -208,7 +208,7 @@ export function SettingsPage() {
               <Input
                 label="Industry"
                 id="industry"
-                placeholder="e.g. Real Estate, E-Commerce, Healthcare"
+                placeholder="e.g. IT Consulting, E-Commerce, Healthcare"
                 error={errors.industry?.message}
                 {...register('industry')}
               />
@@ -224,7 +224,7 @@ export function SettingsPage() {
             <Input
               label="Main offer"
               id="main_offer"
-              placeholder="e.g. Free property valuation within 48 hours"
+              placeholder="e.g. Free 30-minute initial consultation"
               error={errors.main_offer?.message}
               {...register('main_offer')}
             />
@@ -232,7 +232,7 @@ export function SettingsPage() {
             <Input
               label="Core selling point (one sentence)"
               id="selling_point"
-              placeholder="e.g. Transparent property sales in Berlin with zero hidden broker fees."
+              placeholder="e.g. Transparent fixed-price delivery from certified local experts."
               error={errors.selling_point?.message}
               {...register('selling_point')}
             />

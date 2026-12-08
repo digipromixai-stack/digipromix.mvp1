@@ -89,22 +89,41 @@ Deno.serve(async (req) => {
       { auth: { persistSession: false } },
     )
 
-    const { change_id } = await req.json()
-    if (!change_id) return jsonResponse({ error: 'change_id is required' }, 400)
+    const body = await req.json() as {
+      change_id?: string | null
+      topic?: string | null
+      offer_override?: string | null
+      audience?: string | null
+    }
+    const change_id = body.change_id ?? null
 
-    const { data: change, error: changeError } = await supabase
-      .from('detected_changes')
-      .select(`
-        id, title, description, change_type, severity, metadata,
-        competitor_id,
-        competitors ( name, website_url, industry ),
-        monitored_pages ( url, page_type )
-      `)
-      .eq('id', change_id)
-      .eq('user_id', user.id)
-      .single()
+    let change: {
+      id: string
+      title: string
+      description: string | null
+      change_type: string
+      severity: string
+      metadata: Record<string, unknown> | null
+      competitor_id: string | null
+      competitors: { name: string; website_url: string; industry: string | null } | null
+    } | null = null
 
-    if (changeError || !change) return jsonResponse({ error: 'Change not found', detail: changeError?.message }, 404)
+    if (change_id) {
+      const { data: changeRow, error: changeError } = await supabase
+        .from('detected_changes')
+        .select(`
+          id, title, description, change_type, severity, metadata,
+          competitor_id,
+          competitors ( name, website_url, industry ),
+          monitored_pages ( url, page_type )
+        `)
+        .eq('id', change_id)
+        .eq('user_id', user.id)
+        .single()
+
+      if (changeError || !changeRow) return jsonResponse({ error: 'Change not found', detail: changeError?.message }, 404)
+      change = changeRow as unknown as typeof change
+    }
 
     // The business profile drives the copy — campaigns can't be generated until
     // it is filled in (set up after sign-up, editable in Settings).
@@ -123,8 +142,10 @@ Deno.serve(async (req) => {
     const brandName    = String(p.business_name).trim()
     const ownIndustry  = String(p.industry).trim()
     const city         = String(p.city).trim()
-    const mainOffer    = String(p.main_offer).trim()
+    const mainOffer    = (body.offer_override ?? '').trim() || String(p.main_offer).trim()
     const sellingPoint = String(p.selling_point).trim()
+    const campaignTopic = (body.topic ?? '').trim()
+    const audienceHint = (body.audience ?? '').trim()
     // German-market businesses get German copy
     const isGerman = (() => {
       try { return /\.(de|at|ch)$/i.test(new URL(/^https?:\/\//.test(String(p.website_url)) ? String(p.website_url) : `https://${p.website_url}`).hostname) }
@@ -132,14 +153,14 @@ Deno.serve(async (req) => {
     })()
     const language = isGerman ? 'German (Deutsch, formal "Sie")' : 'English'
 
-    const competitor = change.competitors as { name: string; website_url: string; industry: string | null }
-    const meta = change.metadata as Record<string, unknown> | null
+    const competitor = change?.competitors ?? null
+    const meta = (change?.metadata ?? null) as Record<string, unknown> | null
 
     const promoCodes    = (meta?.promo_codes    as string[] | undefined)?.join(', ') ?? 'none'
     const promoKeywords = (meta?.promo_keywords as string[] | undefined)?.join(', ') ?? ''
     const addedContent  = (meta?.added_content  as string[] | undefined)?.slice(0, 3).join(' | ') ?? ''
     const campaignScore = meta?.campaign_score ?? 0
-    const industry      = ownIndustry.toLowerCase() || competitor.industry?.toLowerCase() || 'general'
+    const industry      = ownIndustry.toLowerCase() || competitor?.industry?.toLowerCase() || 'general'
 
     const templateMap: Record<string, string> = {
       healthcare: 'healthcare', medical: 'healthcare', dental: 'healthcare', pharmacy: 'healthcare',
@@ -155,8 +176,8 @@ Deno.serve(async (req) => {
     try {
       const ragQuery = [
         `Industry: ${industry}`,
-        `Event: ${change.change_type}`,
-        `Signal: ${change.title}`,
+        `Event: ${change ? change.change_type : 'direct_campaign'}`,
+        `Signal: ${change ? change.title : (campaignTopic || mainOffer)}`,
         promoKeywords ? `Keywords: ${promoKeywords}` : null,
       ].filter(Boolean).join('\n')
 
@@ -183,24 +204,42 @@ Deno.serve(async (req) => {
             query_embedding: qVec,
             match_user_id:   user.id,
             match_threshold: 0.55,
-            match_count:     3,
+            match_count:     5,
             exclude_campaign: null,
           })
           if (similar && (similar as unknown[]).length > 0) {
-            const lines = (similar as Array<{
-              similarity: number; outcome_leads: number | null;
+            const matchedRows = similar as Array<{
+              id: string; similarity: number; outcome_leads: number | null;
               outcome_conversions: number | null; outcome_spend: number | null;
               content_text: string | null;
-            }>).map((m, i) => {
-              const o: string[] = []
-              if (m.outcome_leads        != null) o.push(`${m.outcome_leads} leads`)
-              if (m.outcome_conversions  != null) o.push(`${m.outcome_conversions} conv`)
-              if (m.outcome_spend        != null) o.push(`${m.outcome_spend} € spend`)
-              const outcome = o.length ? ` [outcome: ${o.join(', ')}]` : ''
-              const snippet = (m.content_text ?? '').replace(/\s+/g, ' ').slice(0, 300)
-              return `[${i + 1}] sim=${m.similarity.toFixed(2)}${outcome} → ${snippet}`
-            }).join('\n')
-            ragContext = `\n\nPAST CAMPAIGN MEMORY (similar opportunities you've launched before — use as inspiration for what works, do NOT copy verbatim):\n${lines}\n`
+            }>
+            // Filter out past campaigns from unrelated industries so old test data
+            // (e.g. real estate) cannot leak into a different business industry.
+            const { data: ceMeta } = await supabase
+              .from('campaign_embeddings')
+              .select('id, industry')
+              .in('id', matchedRows.map((m) => m.id))
+            const industryById = new Map<string, string>(
+              (ceMeta ?? []).map((r: { id: string; industry: string | null }) => [r.id, (r.industry ?? '').toLowerCase()]),
+            )
+            const filtered = matchedRows.filter((m) => {
+              const pastInd = industryById.get(m.id) ?? ''
+              if (!pastInd) return false
+              return pastInd === industry || pastInd.includes(industry) || industry.includes(pastInd)
+            }).slice(0, 3)
+
+            if (filtered.length > 0) {
+              const lines = filtered.map((m, i) => {
+                const o: string[] = []
+                if (m.outcome_leads        != null) o.push(`${m.outcome_leads} leads`)
+                if (m.outcome_conversions  != null) o.push(`${m.outcome_conversions} conv`)
+                if (m.outcome_spend        != null) o.push(`${m.outcome_spend} € spend`)
+                const outcome = o.length ? ` [outcome: ${o.join(', ')}]` : ''
+                const snippet = (m.content_text ?? '').replace(/\s+/g, ' ').slice(0, 300)
+                return `[${i + 1}] sim=${m.similarity.toFixed(2)}${outcome} → ${snippet}`
+              }).join('\n')
+              ragContext = `\n\nPAST CAMPAIGN MEMORY (same-industry campaigns you've launched before — use as inspiration for what works, do NOT copy verbatim):\n${lines}\n`
+            }
           }
         }
       }
@@ -208,8 +247,21 @@ Deno.serve(async (req) => {
       console.warn('RAG retrieval failed (non-fatal):', e instanceof Error ? e.message : e)
     }
 
+    const contextBlock = change
+      ? `Market context (use only to understand the opportunity — do NOT copy or reference):
+- Industry: ${industry}
+- Market event type: ${change.change_type}
+- Opportunity signal: ${change.title}
+- Relevant keywords in market: ${promoKeywords || 'N/A'}
+- Active promotions in market: ${promoCodes !== 'none' ? 'Yes — consider matching or beating with your own offer' : 'None detected'}
+- Market shift summary: ${addedContent || 'N/A'}
+- Market intensity score: ${campaignScore}/150`
+      : `Campaign goal (direct campaign, not tied to a competitor event):
+- Goal / Focus: ${campaignTopic || mainOffer}
+- Target audience: ${audienceHint || `Decision makers and prospective customers in ${city}`}`
+
     const prompt = `You are an expert digital marketing strategist and legal compliance specialist.
-A market opportunity has been detected in the ${industry} industry. Generate a counter-campaign for the brand "${brandName}".
+${change ? `A market opportunity has been detected in the ${ownIndustry} industry. Generate a counter-campaign for the brand "${brandName}".` : `Generate a new advertising campaign in the ${ownIndustry} industry for the brand "${brandName}".`}
 
 STRICT LEGAL RULES — you MUST follow all of these:
 1. NEVER mention, reference, or allude to any competitor name, brand, product, or website.
@@ -221,6 +273,7 @@ STRICT LEGAL RULES — you MUST follow all of these:
 7. Use the brand name "${brandName}" naturally throughout the copy — NEVER write placeholder text like "YourBrand", "[Brand]", or "[Your Company]".
 8. Write ALL customer-facing text (everything except "competitor_offer_extracted" and "offer_justification") in ${language}.
 9. Never use generic filler like "exclusive limited-time offer" — build the offer from the business's real main offer below.
+10. Strictly match ${brandName}'s actual industry ("${ownIndustry}") and real offer ("${mainOffer}"). NEVER borrow offers, examples, or terminology from other industries (for example, never mention real estate, property valuations, or property consultations unless the business is actually in real estate).
 
 About the business (this is who the campaign is for — use it):
 - Brand: ${brandName}
@@ -229,14 +282,7 @@ About the business (this is who the campaign is for — use it):
 - Main offer: ${mainOffer}
 - Selling point: ${sellingPoint}
 
-Market context (use only to understand the opportunity — do NOT copy or reference):
-- Industry: ${industry}
-- Market event type: ${change.change_type}
-- Opportunity signal: ${change.title}
-- Relevant keywords in market: ${promoKeywords || 'N/A'}
-- Active promotions in market: ${promoCodes !== 'none' ? 'Yes — consider matching or beating with your own offer' : 'None detected'}
-- Market shift summary: ${addedContent || 'N/A'}
-- Market intensity score: ${campaignScore}/150
+${contextBlock}
 ${ragContext}
 Your task: Write campaign content that:
 - Highlights ${brandName}'s unique value proposition in the ${industry} space
@@ -316,10 +362,10 @@ Return ONLY a valid JSON object (no markdown, no extra text) with these exact fi
         .insert({
           user_id:            user.id,
           change_id,
-          competitor_id:      change.competitor_id,
-          competitor_name:    competitor.name,
-          competitor_event:   change.title,
-          industry:           competitor.industry,
+          competitor_id:      change?.competitor_id ?? null,
+          competitor_name:    competitor?.name ?? brandName,
+          competitor_event:   change?.title ?? (campaignTopic || 'Direct campaign'),
+          industry:           ownIndustry || competitor?.industry || null,
           campaign_name:      generated.campaign_name,
           headline:           generated.headline,
           ad_copy:            generated.ad_copy,

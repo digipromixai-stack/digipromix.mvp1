@@ -6,21 +6,26 @@ export interface CampaignMetricRow {
   date:            string
   platform:        'meta' | 'google'
   impressions:     number
+  reach?:          number
   clicks:          number
   spend:           number
   conversions:     number
   ctr:             number | null
   cpc:             number | null
   conversion_rate: number | null
+  raw_payload?:    Record<string, unknown> | null
+  fetched_at?:     string | null
 }
 
 export interface CampaignMetricsSummary {
   total_spend:       number
   total_clicks:      number
   total_impressions: number
+  total_reach:       number
   total_conversions: number
   avg_ctr:           number | null
   avg_cpc:           number | null
+  last_updated:      string | null
   rows:              CampaignMetricRow[]
   has_data:          boolean
 }
@@ -61,7 +66,7 @@ export function useCampaignMetrics(campaignId: string | undefined) {
     queryFn: async (): Promise<CampaignMetricsSummary> => {
       const { data } = await supabase
         .from('campaign_performance')
-        .select('date, platform, impressions, clicks, spend, conversions, ctr, cpc, conversion_rate')
+        .select('date, platform, impressions, clicks, spend, conversions, ctr, cpc, conversion_rate, raw_payload, fetched_at')
         .eq('campaign_id', campaignId!)
         .eq('user_id', businessId!)
         .order('date', { ascending: false })
@@ -70,17 +75,30 @@ export function useCampaignMetrics(campaignId: string | undefined) {
       const rows = (data ?? []) as CampaignMetricRow[]
 
       if (rows.length === 0) {
-        return { total_spend: 0, total_clicks: 0, total_impressions: 0, total_conversions: 0, avg_ctr: null, avg_cpc: null, rows: [], has_data: false }
+        return {
+          total_spend: 0, total_clicks: 0, total_impressions: 0, total_reach: 0,
+          total_conversions: 0, avg_ctr: null, avg_cpc: null, last_updated: null,
+          rows: [], has_data: false,
+        }
       }
 
       const total_spend       = rows.reduce((s, r) => s + Number(r.spend       ?? 0), 0)
       const total_clicks      = rows.reduce((s, r) => s + Number(r.clicks      ?? 0), 0)
       const total_impressions = rows.reduce((s, r) => s + Number(r.impressions ?? 0), 0)
+      const total_reach       = rows.reduce((s, r) => s + Number((r.raw_payload as { reach?: number | string } | null)?.reach ?? r.reach ?? 0), 0)
       const total_conversions = rows.reduce((s, r) => s + Number(r.conversions ?? 0), 0)
       const avg_ctr  = total_impressions > 0 ? (total_clicks / total_impressions) * 100 : null
       const avg_cpc  = total_clicks > 0 ? total_spend / total_clicks : null
+      const last_updated = rows
+        .map(r => r.fetched_at || r.date)
+        .filter((v): v is string => !!v)
+        .sort()
+        .pop() ?? null
 
-      return { total_spend, total_clicks, total_impressions, total_conversions, avg_ctr, avg_cpc, rows, has_data: true }
+      return {
+        total_spend, total_clicks, total_impressions, total_reach,
+        total_conversions, avg_ctr, avg_cpc, last_updated, rows, has_data: true,
+      }
     },
     enabled: !!businessId && !!campaignId,
     staleTime: 10 * 60 * 1000, // 10 min — optimize-campaigns runs daily

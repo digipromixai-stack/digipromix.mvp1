@@ -19,14 +19,6 @@ type Step = 'exchanging' | 'selecting' | 'saving' | 'done' | 'error'
 
 const DIRECT_BUSINESS_ID = '__direct__'
 
-function dedupeById<T extends { id: string }>(items: T[]): T[] {
-  const map = new Map<string, T>()
-  for (const item of items) {
-    if (item?.id && !map.has(item.id)) map.set(item.id, item)
-  }
-  return Array.from(map.values())
-}
-
 export function MetaCallbackPage() {
   const navigate  = useNavigate()
   const [step, setStep]       = useState<Step>('exchanging')
@@ -103,19 +95,16 @@ export function MetaCallbackPage() {
     [businesses, selectedBizId],
   )
 
-  // Show the chosen business's ad accounts (falling back to /me/adaccounts if none),
-  // and combine the chosen business's Pages with directly managed Pages from /me/accounts.
+  // When a business portfolio is picked, load ONLY its owned + client ad accounts
+  // and Pages instead of mixing personal assets; "No business portfolio (personal assets)"
+  // keeps /me/adaccounts + /me/accounts behaviour.
   const visibleAccounts = useMemo(() => {
-    if (selectedBiz) {
-      return selectedBiz.accounts.length > 0 ? selectedBiz.accounts : directAccounts
-    }
+    if (selectedBiz) return selectedBiz.accounts
     return directAccounts
   }, [selectedBiz, directAccounts])
 
   const visiblePages = useMemo(() => {
-    if (selectedBiz) {
-      return dedupeById([...selectedBiz.pages, ...directPages])
-    }
+    if (selectedBiz) return selectedBiz.pages
     return directPages
   }, [selectedBiz, directPages])
 
@@ -146,14 +135,16 @@ export function MetaCallbackPage() {
     if (!selectedAcc) return
     setStep('saving')
     const { error: fnErr } = await invokeFunction('meta-oauth', {
-      action:       'save',
-      access_token: token,
-      expires_at:   expiresAt,
-      meta_user_id: metaUserId,
-      account_id:   selectedAcc.id,
-      account_name: selectedAcc.name,
-      page_id:      selectedPage?.id ?? null,
-      page_name:    selectedPage?.name ?? null,
+      action:        'save',
+      access_token:  token,
+      expires_at:    expiresAt,
+      meta_user_id:  metaUserId,
+      business_id:   selectedBiz?.id ?? null,
+      business_name: selectedBiz?.name ?? null,
+      account_id:    selectedAcc.id,
+      account_name:  selectedAcc.name,
+      page_id:       selectedPage?.id ?? null,
+      page_name:     selectedPage?.name ?? null,
     })
     if (fnErr) { setError((fnErr as Error).message); setStep('error'); return }
     setStep('done')
@@ -185,27 +176,30 @@ export function MetaCallbackPage() {
               </p>
             </div>
 
-            {/* Business portfolio selector */}
-            {businesses.length > 0 && (
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Business Portfolio
-                </label>
-                <div className="relative">
-                  <select
-                    className="w-full appearance-none border border-gray-200 rounded-lg px-3 py-2.5 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    value={selectedBizId}
-                    onChange={e => handleBusinessChange(e.target.value)}
-                  >
-                    {businesses.map(b => (
-                      <option key={b.id} value={b.id}>{b.name} ({b.id})</option>
-                    ))}
-                    <option value={DIRECT_BUSINESS_ID}>Direct / Personal Pages &amp; Ad Accounts</option>
-                  </select>
-                  <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-                </div>
+            {/* Business portfolio selector — always shown as first dropdown */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Business portfolio
+              </label>
+              <div className="relative">
+                <select
+                  className="w-full appearance-none border border-gray-200 rounded-lg px-3 py-2.5 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  value={selectedBizId}
+                  onChange={e => handleBusinessChange(e.target.value)}
+                >
+                  {businesses.map(b => (
+                    <option key={b.id} value={b.id}>{b.name} ({b.id})</option>
+                  ))}
+                  <option value={DIRECT_BUSINESS_ID}>No business portfolio (personal assets)</option>
+                </select>
+                <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
               </div>
-            )}
+              {businesses.length === 0 && (
+                <p className="text-xs text-gray-500 mt-1">
+                  No business portfolios returned by Meta — using your personal assets.
+                </p>
+              )}
+            </div>
 
             {/* Ad account selector */}
             <div>

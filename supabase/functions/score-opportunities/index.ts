@@ -532,9 +532,23 @@ Deno.serve(async (req) => {
     // but stash all sibling change_ids + types so the opportunity can show
     // "3 signals from Big Basket today: promo + price + new landing page".
     type ChangeRow = (typeof changes)[number]
+    const meaningfulChanges = changes.filter((c) => {
+      const desc = (c.description as string | null) ?? ''
+      const added = Array.isArray((c.metadata as Record<string, unknown> | null)?.added_content)
+        ? ((c.metadata as Record<string, unknown>).added_content as unknown[]).length
+        : 0
+      if (c.change_type === 'content_change' && /~\s*0\s+new lines/i.test(desc) && added === 0) {
+        return false
+      }
+      return true
+    })
+    if (meaningfulChanges.length === 0) {
+      return json({ scored: 0, considered: changes.length, reason: 'only_noise_changes' })
+    }
+
     const groups = new Map<string, { primary: ChangeRow; siblings: ChangeRow[] }>()
     const sevRank = (s: string | null) => s === 'high' ? 3 : s === 'medium' ? 2 : 1
-    for (const c of changes) {
+    for (const c of meaningfulChanges) {
       const day = (c.detected_at as string).slice(0, 10)
       const key = `${c.user_id}|${c.competitor_id}|${day}`
       const existingGroup = groups.get(key)

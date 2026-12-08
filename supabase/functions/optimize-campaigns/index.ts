@@ -73,7 +73,7 @@ async function fetchMetaInsights(
   untilISO: string,
 ): Promise<Array<Omit<MetricRow, 'user_id' | 'campaign_id' | 'platform'>>> {
   const url = `${META_GRAPH}/${metaCampaignId}/insights`
-    + `?fields=impressions,clicks,spend,ctr,cpc,cpm,actions`
+    + `?fields=impressions,reach,clicks,spend,ctr,cpc,cpm,actions`
     + `&time_increment=1`
     + `&time_range=${encodeURIComponent(JSON.stringify({ since: sinceISO, until: untilISO }))}`
     + `&access_token=${encodeURIComponent(accessToken)}`
@@ -427,6 +427,7 @@ Deno.serve(async (req) => {
           cpc:             r.cpc,
           conversion_rate: safeDiv(r.conversions, r.clicks),
           raw_payload:     r.raw,
+          fetched_at:      new Date().toISOString(),
         }))
         const { error: upErr } = await admin
           .from('campaign_performance')
