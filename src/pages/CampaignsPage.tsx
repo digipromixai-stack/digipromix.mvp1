@@ -6,7 +6,7 @@ import {
   Target, Brain, X, Check, ChevronDown, ChevronUp, BarChart2, Pencil,
   Settings, BarChart, LayoutList, Columns, Mail,
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Modal } from '../components/ui/Modal'
 import { CampaignModal } from '../components/campaigns/CampaignModal'
 import { useToast } from '../components/ui/Toast'
@@ -475,7 +475,15 @@ function BudgetEdit({ campaign }: { campaign: Campaign }) {
 
 // ── List-view campaign card (unchanged behavior, retoned) ─────────────────────
 
-function CampaignCard({ campaign, onActivate }: { campaign: Campaign; onActivate: (c: Campaign) => void }) {
+function CampaignCard({
+  campaign,
+  onActivate,
+  onContinueDraft,
+}: {
+  campaign: Campaign
+  onActivate: (c: Campaign) => void
+  onContinueDraft: (c: Campaign) => void
+}) {
   const { mutate: updateStatus, isPending: updatingStatus } = useUpdateCampaignStatus()
   const { mutate: deleteCampaign, isPending: deleting } = useDeleteCampaign()
   const [showMetrics, setShowMetrics] = useState(false)
@@ -490,11 +498,19 @@ function CampaignCard({ campaign, onActivate }: { campaign: Campaign; onActivate
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-2 flex-wrap">
               <div>
-                <p className="text-sm font-semibold text-on-surface">{campaign.campaign_name}</p>
-                <p className="text-xs text-on-surface-variant mt-0.5">
-                  Counter to <span className="font-medium text-on-surface">{campaign.competitor_name}</span>
-                  {campaign.competitor_event && <> · <span className="italic">{campaign.competitor_event}</span></>}
-                </p>
+                <Link to={`/campaigns/${campaign.id}`} className="text-sm font-semibold text-on-surface hover:text-primary hover:underline">
+                  {campaign.campaign_name}
+                </Link>
+                {(campaign.competitor_name || campaign.competitor_event) && (
+                  <p className="text-xs text-on-surface-variant mt-0.5">
+                    {campaign.competitor_name && (
+                      <>Counter to <span className="font-medium text-on-surface">{campaign.competitor_name}</span></>
+                    )}
+                    {campaign.competitor_event && (
+                      <>{campaign.competitor_name ? ' · ' : ''}<span className="italic">{campaign.competitor_event}</span></>
+                    )}
+                  </p>
+                )}
               </div>
               <StatusBadge status={campaign.status} />
             </div>
@@ -569,6 +585,12 @@ function CampaignCard({ campaign, onActivate }: { campaign: Campaign; onActivate
               )}
 
               <div className="flex items-center gap-1.5 ml-auto">
+                <Link
+                  to={`/campaigns/${campaign.id}`}
+                  className="text-xs px-2.5 py-1 rounded-lg border border-border-subtle text-on-surface-variant hover:text-primary hover:border-primary/30 transition-colors"
+                >
+                  Open
+                </Link>
                 {campaign.status === 'active' && (
                   <button
                     onClick={() => updateStatus({ id: campaign.id, status: 'paused', googleCampaignId: campaign.google_campaign_id, metaCampaignId: campaign.meta_campaign_id })}
@@ -576,12 +598,18 @@ function CampaignCard({ campaign, onActivate }: { campaign: Campaign; onActivate
                     className="text-xs px-2.5 py-1 rounded-lg border border-warning/30 text-warning hover:bg-orange-tint transition-colors disabled:opacity-50"
                   >{updatingStatus ? '...' : 'Pause'}</button>
                 )}
-                {(campaign.status === 'draft' || campaign.status === 'paused') && (
+                {campaign.status === 'draft' && (
+                  <button
+                    onClick={() => onContinueDraft(campaign)}
+                    className="text-xs px-2.5 py-1 rounded-lg border border-primary/30 text-primary hover:bg-indigo-tint transition-colors"
+                  >Continue</button>
+                )}
+                {campaign.status === 'paused' && (
                   <button
                     onClick={() => onActivate(campaign)}
                     disabled={updatingStatus}
                     className="text-xs px-2.5 py-1 rounded-lg border border-success/30 text-success hover:bg-emerald-50 transition-colors disabled:opacity-50"
-                  >{updatingStatus ? '...' : campaign.status === 'draft' ? 'Activate' : 'Resume'}</button>
+                  >{updatingStatus ? '...' : 'Resume'}</button>
                 )}
                 {campaign.status === 'active' && (
                   <button
@@ -627,8 +655,17 @@ const KANBAN_ICON_BG: Record<string, string> = {
   email:  'bg-orange-tint text-warning',
 }
 
-function KanbanCard({ campaign, onActivate }: { campaign: Campaign; onActivate: (c: Campaign) => void }) {
+function KanbanCard({
+  campaign,
+  onActivate,
+  onContinueDraft,
+}: {
+  campaign: Campaign
+  onActivate: (c: Campaign) => void
+  onContinueDraft: (c: Campaign) => void
+}) {
   const { mutate: updateStatus, isPending } = useUpdateCampaignStatus()
+  const navigate = useNavigate()
   const sym = useCampaignCurrencySymbol(campaign)
   const primaryChannel = campaign.channels[0]
   const ChannelIcon = primaryChannel ? (CHANNEL_ICONS[primaryChannel] ?? Globe) : Rocket
@@ -639,7 +676,13 @@ function KanbanCard({ campaign, onActivate }: { campaign: Campaign; onActivate: 
   ].filter(Boolean).join(' · ')
 
   return (
-    <div className="bg-surface-card rounded-xl border border-border-subtle p-3.5 hover:shadow-soft-md transition-shadow">
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => navigate(`/campaigns/${campaign.id}`)}
+      onKeyDown={e => { if (e.key === 'Enter') navigate(`/campaigns/${campaign.id}`) }}
+      className="bg-surface-card rounded-xl border border-border-subtle p-3.5 hover:shadow-soft-md hover:border-primary/30 transition-all cursor-pointer"
+    >
       <div className="flex items-start justify-between gap-2 mb-2.5">
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${iconBg}`}>
           <ChannelIcon size={14} />
@@ -658,13 +701,12 @@ function KanbanCard({ campaign, onActivate }: { campaign: Campaign; onActivate: 
         <span className="text-sm font-bold text-on-surface">
           {campaign.daily_budget ? `${sym}${campaign.daily_budget}/day` : `${sym}0`}
         </span>
-        <div className="flex gap-1">
+        <div className="flex gap-1" onClick={e => e.stopPropagation()}>
           {campaign.status === 'draft' && (
             <button
-              onClick={() => onActivate(campaign)}
-              disabled={isPending}
-              className="text-[10px] font-bold px-2 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
-            >Activate</button>
+              onClick={() => onContinueDraft(campaign)}
+              className="text-[10px] font-bold px-2 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+            >Continue</button>
           )}
           {campaign.status === 'active' && (
             <button
@@ -695,7 +737,15 @@ const KANBAN_COLS: { status: CampaignStatus; label: string; dot: string; countTe
   { status: 'completed', label: 'Completed', dot: 'bg-primary',    countText: 'text-primary' },
 ]
 
-function KanbanBoard({ campaigns, onActivate }: { campaigns: Campaign[]; onActivate: (c: Campaign) => void }) {
+function KanbanBoard({
+  campaigns,
+  onActivate,
+  onContinueDraft,
+}: {
+  campaigns: Campaign[]
+  onActivate: (c: Campaign) => void
+  onContinueDraft: (c: Campaign) => void
+}) {
   return (
     <div className="flex gap-3.5 overflow-x-auto pb-4 -mx-1 px-1">
       {KANBAN_COLS.map(col => {
@@ -715,7 +765,9 @@ function KanbanBoard({ campaigns, onActivate }: { campaigns: Campaign[]; onActiv
                   <p className="text-[10px] text-on-surface-variant/60 font-semibold">No {col.label.toLowerCase()} campaigns</p>
                 </div>
               ) : (
-                colCampaigns.map(c => <KanbanCard key={c.id} campaign={c} onActivate={onActivate} />)
+                colCampaigns.map(c => (
+                  <KanbanCard key={c.id} campaign={c} onActivate={onActivate} onContinueDraft={onContinueDraft} />
+                ))
               )}
             </div>
           </div>
@@ -731,6 +783,7 @@ export function CampaignsPage() {
   const [view, setView] = useState<'list' | 'kanban'>('kanban')
   const [searchQuery, setSearchQuery] = useState('')
   const [newCampaignOpen, setNewCampaignOpen] = useState(false)
+  const [continuingDraft, setContinuingDraft] = useState<Campaign | null>(null)
   const [activatingCampaign, setActivatingCampaign] = useState<Campaign | null>(null)
   const { mutate: updateStatus, isPending: activating } = useUpdateCampaignStatus()
   const { toast } = useToast()
@@ -829,7 +882,11 @@ export function CampaignsPage() {
             description="Go to Counter Campaign, find a competitor signal and launch your first AI counter-campaign."
           />
         ) : (
-          <KanbanBoard campaigns={searched} onActivate={setActivatingCampaign} />
+          <KanbanBoard
+            campaigns={searched}
+            onActivate={setActivatingCampaign}
+            onContinueDraft={setContinuingDraft}
+          />
         )
       ) : (
         <>
@@ -857,7 +914,14 @@ export function CampaignsPage() {
             />
           ) : (
             <div className="max-w-3xl mx-auto space-y-3">
-              {filtered.map(c => <CampaignCard key={c.id} campaign={c} onActivate={setActivatingCampaign} />)}
+              {filtered.map(c => (
+                <CampaignCard
+                  key={c.id}
+                  campaign={c}
+                  onActivate={setActivatingCampaign}
+                  onContinueDraft={setContinuingDraft}
+                />
+              ))}
             </div>
           )}
         </>
@@ -873,6 +937,13 @@ export function CampaignsPage() {
       )}
 
       <CampaignModal open={newCampaignOpen} onClose={() => setNewCampaignOpen(false)} />
+      {continuingDraft && (
+        <CampaignModal
+          open={true}
+          initialCampaign={continuingDraft}
+          onClose={() => setContinuingDraft(null)}
+        />
+      )}
     </div>
   )
 }

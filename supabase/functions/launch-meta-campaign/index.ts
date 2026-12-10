@@ -201,26 +201,43 @@ Deno.serve(async (req) => {
     )
 
     const reqBody = await req.json().catch(() => ({}))
-    const { campaign_id, daily_budget_usd, landing_page_url, image_url,
-            existing_post_id, target_countries, age_min, age_max } = reqBody as {
+    const {
+      campaign_id, daily_budget_usd, landing_page_url, image_url,
+      existing_post_id, target_countries, target_city, target_radius_km,
+      age_min, age_max, objective,
+    } = reqBody as {
       campaign_id?: string; daily_budget_usd?: number; landing_page_url?: string; image_url?: string
-      existing_post_id?: string; target_countries?: string[]; age_min?: number; age_max?: number
+      existing_post_id?: string; target_countries?: string[]; target_city?: string; target_radius_km?: number
+      age_min?: number; age_max?: number; objective?: string
     }
     if (!campaign_id) return json({ error: 'campaign_id required' }, 400)
     const existingPostId = typeof existing_post_id === 'string' && existing_post_id.trim()
       ? existing_post_id.trim()
       : null
 
-    // Targeting — request body wins, then env-var defaults
-    const targetCountries = (Array.isArray(target_countries) && target_countries.length > 0)
-      ? target_countries : DEFAULT_COUNTRIES
-    const targetAgeMin = (typeof age_min === 'number' && age_min >= 13) ? age_min : DEFAULT_AGE_MIN
-    const targetAgeMax = (typeof age_max === 'number' && age_max <= 65)  ? age_max : DEFAULT_AGE_MAX
-
     // Fetch our campaign
     const { data: campaign, error: campErr } = await admin
       .from('campaigns').select('*').eq('id', campaign_id).eq('user_id', user.id).single()
     if (campErr || !campaign) return json({ error: 'Campaign not found' }, 404)
+
+    // Targeting & objective — request body wins, then stored campaign targeting, then env defaults
+    const targetCountries = (Array.isArray(target_countries) && target_countries.length > 0)
+      ? target_countries
+      : (typeof campaign.target_country === 'string' && campaign.target_country.trim()
+          ? [campaign.target_country.trim().toUpperCase()]
+          : DEFAULT_COUNTRIES)
+    const targetCityRaw = typeof target_city === 'string'
+      ? target_city.trim()
+      : (typeof campaign.target_city === 'string' ? campaign.target_city.trim() : '')
+    const rawRadius = Number(target_radius_km ?? campaign.target_radius_km ?? 25)
+    const targetRadiusKm = Number.isFinite(rawRadius) ? Math.min(80, Math.max(17, Math.round(rawRadius))) : 25
+    const rawAgeMin = Number(age_min ?? campaign.target_age_min ?? DEFAULT_AGE_MIN)
+    const rawAgeMax = Number(age_max ?? campaign.target_age_max ?? DEFAULT_AGE_MAX)
+    const targetAgeMin = Number.isFinite(rawAgeMin) ? Math.min(65, Math.max(18, Math.round(rawAgeMin))) : DEFAULT_AGE_MIN
+    const targetAgeMax = Number.isFinite(rawAgeMax) ? Math.min(65, Math.max(targetAgeMin, Math.round(rawAgeMax))) : DEFAULT_AGE_MAX
+    const ALLOWED_OBJECTIVES = new Set(['OUTCOME_TRAFFIC', 'OUTCOME_AWARENESS', 'OUTCOME_ENGAGEMENT'])
+    const rawObjective = String(objective ?? campaign.meta_objective ?? 'OUTCOME_TRAFFIC')
+    const metaObjective = ALLOWED_OBJECTIVES.has(rawObjective) ? rawObjective : 'OUTCOME_TRAFFIC'
 
     if (!existingPostId) {
       const copyProblems = await checkAdCopy(admin, user.id, campaign)
@@ -317,13 +334,9 @@ Deno.serve(async (req) => {
     }
 
     // ── 1. Create Campaign with CBO (Campaign Budget Optimization) ───────
-    // Meta requires either CBO (budget on campaign) OR is_adset_budget_sharing_enabled
-    // explicitly set. We use CBO since it's Meta's recommended modern approach.
-    // bid_strategy is set HERE (campaign level) — when CBO is on the campaign,
-    // the AdSet inherits the strategy and you cannot also set it on the AdSet.
     const metaCampaign = await metaPost(`/${accountId}/campaigns`, token, {
       name:                              campaign.campaign_name,
-      objective:                         'OUTCOME_TRAFFIC',
+      objective:                         metaObjective,
       status:                            'PAUSED',
       buying_type:                       'AUCTION',
       special_ad_categories:             [],
@@ -350,25 +363,50 @@ Deno.serve(async (req) => {
 
     const metaCampaignId = metaCampaign.id!
 
-    // ── 2. Create Ad Set (LINK_CLICKS — drives traffic to landing page) ──
-    // No daily_budget AND no bid_strategy here — both come from the campaign
-    // when using CBO. Setting bid_strategy on the AdSet triggers Meta's
-    // "bid_amount required" error (subcode 1815857).
-    const adSet = await metaPost(`/${accountId}/adsets`, token, {
+    // ── 2. Resolve city targeting (with radius) & create Ad Set ──────────
+    let geoLocations: Record<string, unknown> = { countries: targetCountries }
+    if (targetCityRaw) {
+      try {
+        const ccParam = targetCountries[0] ? `&country_code=${encodeURIComponent(targetCountries[0])}` : ''
+        const geoSearch = await metaGet(
+          `/search?type=adgeolocation&location_types=${encodeURIComponent(JSON.stringify(['city']))}&q=${encodeURIComponent(targetCityRaw)}${ccParam}`,
+          token,
+        )
+        const cityList = (geoSearch as { data?: Array<{ key?: string; name?: string }> }).data ?? []
+        if (cityList[0]?.key) {
+          geoLocations = {
+            cities: [{ key: cityList[0].key, radius: targetRadiusKm, distance_unit: 'kilometer' }],
+          }
+        }
+      } catch (e) {
+        console.warn('Meta city geolocation lookup failed, falling back to countries:', e)
+      }
+    }
+
+    const optimizationGoal =
+      metaObjective === 'OUTCOME_AWARENESS' ? 'REACH'
+      : (metaObjective === 'OUTCOME_ENGAGEMENT' && existingPostId) ? 'POST_ENGAGEMENT'
+      : 'LINK_CLICKS'
+
+    const adSetPayload: Record<string, unknown> = {
       name:              `${campaign.campaign_name} – AdSet`,
       campaign_id:       metaCampaignId,
       billing_event:     'IMPRESSIONS',
-      optimization_goal: 'LINK_CLICKS',
-      destination_type:  'WEBSITE',
+      optimization_goal: optimizationGoal,
       targeting: {
-        geo_locations: { countries: targetCountries },
+        geo_locations: geoLocations,
         age_min: targetAgeMin,
         age_max: targetAgeMax,
         // Meta requires this flag explicitly on newer API versions; 0 = keep our targeting as-is
         targeting_automation: { advantage_audience: 0 },
       },
       status: 'PAUSED',
-    })
+    }
+    if (optimizationGoal === 'LINK_CLICKS') {
+      adSetPayload.destination_type = 'WEBSITE'
+    }
+
+    const adSet = await metaPost(`/${accountId}/adsets`, token, adSetPayload)
 
     if (adSet.error) {
       const { msg, tokenExpired, pendingAction, detail } = formatMetaError(adSet.error)
@@ -475,17 +513,31 @@ Deno.serve(async (req) => {
       return json({ error: msg, detail }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
     }
 
-    // ── Save IDs back to our DB ──────────────────────────────────────────
-    await admin.from('campaigns').update({
+    // ── Save IDs & targeting back to our DB ──────────────────────────────
+    const dbSavePayload: Record<string, unknown> = {
       meta_campaign_id: metaCampaignId,
       meta_adset_id:    adSetId,
       meta_ad_id:       ad.id,
       meta_error:       null,
       status:           'paused',
       channels:         [...new Set([...((campaign.channels as string[]) ?? []), 'meta'])],
-      landing_page_url: adUrl,
+      landing_page_url: adUrl || campaign.landing_page_url || null,
       daily_budget:     budgetInput,
-    }).eq('id', campaign_id)
+      target_city:      targetCityRaw || null,
+      target_country:   targetCountries[0] ?? 'DE',
+      target_radius_km: targetRadiusKm,
+      target_age_min:   targetAgeMin,
+      target_age_max:   targetAgeMax,
+      meta_objective:   metaObjective,
+    }
+    const { error: saveErr } = await admin.from('campaigns').update(dbSavePayload).eq('id', campaign_id)
+    if (saveErr) {
+      // Fallback if migration 024 targeting columns haven't been added yet
+      for (const col of ['target_city', 'target_country', 'target_radius_km', 'target_age_min', 'target_age_max', 'meta_objective']) {
+        delete dbSavePayload[col]
+      }
+      await admin.from('campaigns').update(dbSavePayload).eq('id', campaign_id)
+    }
 
     return json({
       success:          true,

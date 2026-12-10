@@ -22,6 +22,7 @@ import { AlertsPage } from './pages/AlertsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { AnalyticsPage } from './pages/AnalyticsPage'
 import { CampaignsPage } from './pages/CampaignsPage'
+import { CampaignDetailPage } from './pages/CampaignDetailPage'
 import { MetaCallbackPage } from './pages/MetaCallbackPage'
 import { GoogleAdsCallbackPage } from './pages/GoogleAdsCallbackPage'
 import { LandingPage } from './pages/LandingPage'
@@ -176,6 +177,7 @@ function AppRoutes() {
         <Route path="/timeline/:id" element={<CompetitorTimelinePage />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="/campaigns" element={<CampaignsPage />} />
+        <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
         <Route path="/interception" element={<InterceptionPage />} />
         <Route path="/leads" element={<LeadsPage />} />
         <Route path="/clients" element={<ClientsPage />} />

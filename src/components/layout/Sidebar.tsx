@@ -69,7 +69,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
       {/* Sidebar */}
       <aside
         className={cn(
-          'fixed left-0 top-0 h-screen w-60 z-40 flex flex-col',
+          'fixed inset-y-0 left-0 h-screen w-60 z-40 flex flex-col lg:static lg:shrink-0',
           'bg-surface-card text-on-surface border-r border-border-subtle',
           'transition-transform duration-300 ease-out',
           'shadow-soft-xl lg:shadow-none',

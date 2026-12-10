@@ -39,17 +39,6 @@ export function AuthLayout({ children, title, subtitle }: { children: ReactNode;
             </div>
           </div>
         </div>
-
-        <div className="relative z-10 bg-white/10 backdrop-blur-md rounded-2xl p-8 border border-white/10 max-w-xl">
-          <div className="flex gap-0.5 mb-3">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <span key={i} className="material-symbols-outlined text-indigo-200 text-[18px] filled">star</span>
-            ))}
-          </div>
-          <p className="text-white text-lg leading-relaxed italic">
-            "DigiPromix caught a competitor's price drop within the hour and had a counter-campaign live before lunch."
-          </p>
-        </div>
       </div>
 
       {/* RIGHT — Form panel */}

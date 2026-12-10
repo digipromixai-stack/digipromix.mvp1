@@ -91,11 +91,13 @@ Deno.serve(async (req) => {
 
     const body = await req.json() as {
       change_id?: string | null
+      campaign_id?: string | null
       topic?: string | null
       offer_override?: string | null
       audience?: string | null
     }
     const change_id = body.change_id ?? null
+    const existingCampaignId = body.campaign_id ?? null
 
     let change: {
       id: string
@@ -294,9 +296,9 @@ Return ONLY a valid JSON object (no markdown, no extra text) with these exact fi
 {
   "campaign_name": "string max 50 chars — must include ${brandName} and describe the campaign",
   "competitor_offer_extracted": "string — describe the market opportunity in neutral terms",
-  "headline": "string max 90 chars — ${brandName}'s value prop, no competitor mention",
-  "ad_copy": "string max 180 chars — benefit-focused, legally safe, no comparisons, references ${brandName}",
-  "social_copy": "string 3-4 sentences with emojis — positive, engaging, mentions ${brandName}",
+  "headline": "string MAX 30 chars (strict Google Search headline limit — do NOT exceed 30 characters)",
+  "ad_copy": "string MAX 90 chars (strict Google Search description limit — benefit-focused, mentions ${brandName})",
+  "social_copy": "string 2-3 sentences with emojis — positive, engaging Facebook/Instagram primary ad text mentioning ${brandName}",
   "offer": "string — ${brandName}'s concrete offer (discount, free trial, guarantee etc.)",
   "offer_justification": "string 1 sentence — why this offer makes sense for ${brandName}'s audience",
   "keywords": ["array of 8-12 generic industry keywords — no competitor brand names"],
@@ -351,44 +353,64 @@ Return ONLY a valid JSON object (no markdown, no extra text) with these exact fi
     }
     const slugBase = makeSlugBase((generated.campaign_name as string) || 'campaign')
     const template = (generated.suggested_template as string) || suggestedTemplate
+    const campaignFields = {
+      user_id:            user.id,
+      change_id,
+      competitor_id:      change?.competitor_id ?? null,
+      competitor_name:    competitor?.name ?? '',
+      competitor_event:   change?.title ?? (campaignTopic || null),
+      industry:           ownIndustry || competitor?.industry || null,
+      campaign_name:      generated.campaign_name,
+      headline:           generated.headline,
+      ad_copy:            generated.ad_copy,
+      social_copy:        generated.social_copy        ?? null,
+      offer:              generated.offer              ?? null,
+      keywords:           generated.keywords           ?? [],
+      landing_page_title: generated.landing_page_title ?? null,
+      landing_page_cta:   generated.landing_page_cta   ?? null,
+      landing_page_body:  generated.landing_page_body  ?? null,
+      template,
+    }
 
-    // Retry insert up to 3 times if slug collides (Postgres unique violation = 23505)
+    // Retry insert up to 3 times if slug collides (Postgres unique violation = 23505),
+    // or update the existing draft when Regenerate passes campaign_id.
     let campaign: Record<string, unknown> | null = null
     let insertError: { code?: string; message: string } | null = null
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const slug = `${slugBase}-${randomSuffix()}`
+
+    if (existingCampaignId) {
       const result = await supabase
         .from('campaigns')
-        .insert({
-          user_id:            user.id,
-          change_id,
-          competitor_id:      change?.competitor_id ?? null,
-          competitor_name:    competitor?.name ?? brandName,
-          competitor_event:   change?.title ?? (campaignTopic || 'Direct campaign'),
-          industry:           ownIndustry || competitor?.industry || null,
-          campaign_name:      generated.campaign_name,
-          headline:           generated.headline,
-          ad_copy:            generated.ad_copy,
-          social_copy:        generated.social_copy        ?? null,
-          offer:              generated.offer              ?? null,
-          keywords:           generated.keywords           ?? [],
-          landing_page_title: generated.landing_page_title ?? null,
-          landing_page_cta:   generated.landing_page_cta   ?? null,
-          landing_page_body:  generated.landing_page_body  ?? null,
-          status:             'draft',
-          channels:           [],
-          slug,
-          published:          false,
-          leads_count:        0,
-          template,
-        })
+        .update(campaignFields)
+        .eq('id', existingCampaignId)
+        .eq('user_id', user.id)
         .select()
         .single()
+      if (!result.error && result.data) {
+        campaign = result.data
+      } else {
+        insertError = result.error ? { code: result.error.code, message: result.error.message } : { message: 'Draft not found' }
+      }
+    } else {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const slug = `${slugBase}-${randomSuffix()}`
+        const result = await supabase
+          .from('campaigns')
+          .insert({
+            ...campaignFields,
+            status:      'draft',
+            channels:    [],
+            slug,
+            published:   false,
+            leads_count: 0,
+          })
+          .select()
+          .single()
 
-      if (!result.error) { campaign = result.data; insertError = null; break }
-      insertError = { code: result.error.code, message: result.error.message }
-      if (result.error.code === '23505') continue
-      break
+        if (!result.error) { campaign = result.data; insertError = null; break }
+        insertError = { code: result.error.code, message: result.error.message }
+        if (result.error.code === '23505') continue
+        break
+      }
     }
 
     if (insertError || !campaign) {

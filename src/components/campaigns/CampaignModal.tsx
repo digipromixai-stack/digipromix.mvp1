@@ -30,6 +30,7 @@ const TEMPLATES: { id: LandingTemplate; label: string; desc: string; accent: str
 
 interface Props {
   change?: DetectedChangeWithCompetitor | null
+  initialCampaign?: Campaign | null
   open: boolean
   onClose: (launched?: boolean) => void
   // MVP 2.0 — when launched from an opportunity card, the radar already
@@ -64,6 +65,26 @@ const CHANNELS = [
   { id: 'instagram', label: 'Instagram',   icon: Share2, color: 'text-pink-600'   },
 ]
 
+const META_OBJECTIVES = [
+  { id: 'OUTCOME_TRAFFIC',    label: 'Traffic — Link clicks to your landing page' },
+  { id: 'OUTCOME_AWARENESS',  label: 'Awareness — Reach people in your local area' },
+  { id: 'OUTCOME_ENGAGEMENT', label: 'Engagement — Promote Page post interaction' },
+]
+
+function inferCountryFromWebsite(websiteUrl: string | null | undefined): string {
+  if (!websiteUrl) return 'DE'
+  try {
+    const host = new URL(/^https?:\/\//i.test(websiteUrl) ? websiteUrl : `https://${websiteUrl}`).hostname.toLowerCase()
+    if (host.endsWith('.de')) return 'DE'
+    if (host.endsWith('.at')) return 'AT'
+    if (host.endsWith('.ch')) return 'CH'
+    if (host.endsWith('.uk') || host.endsWith('.co.uk')) return 'GB'
+    if (host.endsWith('.fr')) return 'FR'
+    if (host.endsWith('.nl')) return 'NL'
+  } catch { /* ignore */ }
+  return 'DE'
+}
+
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
@@ -96,45 +117,77 @@ function Field({ label, value, multiline }: { label: string; value: string; mult
   )
 }
 
-function validateAdCopy(
-  c: { headline?: string | null; ad_copy?: string | null; offer?: string | null; social_copy?: string | null },
-  competitorName?: string | null
-): { valid: boolean; reason?: string } {
-  const fields = [c.headline, c.ad_copy, c.offer, c.social_copy].filter(Boolean) as string[]
+function FacebookAdPreview({
+  pageName,
+  pagePicture,
+  primaryText,
+  headline,
+  offer,
+  imageUrl,
+  linkUrl,
+  ctaLabel,
+}: {
+  pageName: string
+  pagePicture?: string | null
+  primaryText: string
+  headline?: string | null
+  offer?: string | null
+  imageUrl?: string | null
+  linkUrl?: string | null
+  ctaLabel?: string | null
+}) {
+  const domain = (() => {
+    if (!linkUrl) return 'digipromix.com'
+    try { return new URL(linkUrl).hostname.replace(/^www\./, '') } catch { return 'digipromix.com' }
+  })()
 
-  const placeholderPatterns = [
-    /\byourbrand\b/i,
-    /\[?(?:your[_\s-]?brand|brand[_\s-]?name|company[_\s-]?name)\]?/i,
-    /exclusive limited[- ]time offer/i,
-    /\[insert\b/i,
-    /\bplaceholder\b/i,
-  ]
+  return (
+    <div className="border border-gray-200 rounded-xl bg-white overflow-hidden shadow-sm">
+      <div className="px-3.5 py-2.5 flex items-center gap-2.5 border-b border-gray-100">
+        {pagePicture ? (
+          <img src={pagePicture} alt={pageName} className="w-9 h-9 rounded-full object-cover border border-gray-200 shrink-0" />
+        ) : (
+          <div className="w-9 h-9 rounded-full bg-blue-600 text-white font-bold text-sm flex items-center justify-center shrink-0">
+            {(pageName[0] ?? 'M').toUpperCase()}
+          </div>
+        )}
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-gray-900 truncate">{pageName}</p>
+          <p className="text-[10px] text-gray-400">Sponsored · Facebook Feed Preview</p>
+        </div>
+      </div>
 
-  for (const text of fields) {
-    for (const pat of placeholderPatterns) {
-      if (pat.test(text)) return { valid: false, reason: 'placeholder' }
-    }
-    if (/new promotional content/i.test(text)) {
-      return { valid: false, reason: 'promo_noise' }
-    }
-  }
+      {primaryText && (
+        <p className="px-3.5 py-2.5 text-xs text-gray-800 whitespace-pre-wrap leading-relaxed">
+          {primaryText}
+        </p>
+      )}
 
-  if (competitorName && competitorName.trim().length >= 3) {
-    const cleanComp = competitorName.replace(/\b(gmbh|ag|inc|ltd|ug|corp|llc|co)\b/gi, '').trim()
-    if (cleanComp.length >= 3) {
-      const compRegex = new RegExp(`\\b${cleanComp.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
-      for (const text of fields) {
-        if (compRegex.test(text)) {
-          return { valid: false, reason: 'competitor_name' }
-        }
-      }
-    }
-  }
+      {imageUrl && (
+        <div className="bg-gray-100 border-y border-gray-100 max-h-60 overflow-hidden flex items-center justify-center">
+          <img src={imageUrl} alt="Ad preview" className="w-full max-h-60 object-cover" />
+        </div>
+      )}
 
-  return { valid: true }
+      {(headline || ctaLabel) && (
+        <div className="px-3.5 py-2.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-wide text-gray-400 truncate">{domain}</p>
+            {headline && <p className="text-xs font-bold text-gray-900 truncate">{headline}</p>}
+            {offer && <p className="text-[11px] text-gray-500 truncate">{offer}</p>}
+          </div>
+          {ctaLabel && (
+            <span className="shrink-0 text-[11px] font-semibold bg-gray-200 text-gray-800 px-3 py-1.5 rounded-md">
+              {ctaLabel}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
-export function CampaignModal({ change = null, open, onClose, opportunityHint, counterHint }: Props) {
+export function CampaignModal({ change = null, initialCampaign = null, open, onClose, opportunityHint, counterHint }: Props) {
   const qc = useQueryClient()
   const { metaIntegration, isExpired: metaExpired }    = useMetaIntegration()
   const { googleIntegration, isExpired: googleExpired }  = useGoogleAdsIntegration()
@@ -149,16 +202,20 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
   const initialChannels = defaultChannels.length > 0 ? defaultChannels : ['meta']
   const recommendedMetaBudget = Math.max(minDailyForCurrency(metaIntegration?.currency) * 5, 5)
   const initialBudget = String(
-    counterHint?.budget ?? opportunityHint?.recommended_budget ?? recommendedMetaBudget,
+    initialCampaign?.daily_budget ?? counterHint?.budget ?? opportunityHint?.recommended_budget ?? recommendedMetaBudget,
   )
 
-  const [step, setStep]               = useState<Step>('generate')
+  const [step, setStep]               = useState<Step>(initialCampaign ? 'preview' : 'generate')
   const [loading, setLoading]         = useState(false)
   const [error, setError]             = useState<string | null>(null)
-  const [campaign, setCampaign]       = useState<Campaign | null>(null)
-  const [selectedChannels, setSelectedChannels] = useState<string[]>(initialChannels)
+  const [campaign, setCampaign]       = useState<Campaign | null>(initialCampaign)
+  const [selectedChannels, setSelectedChannels] = useState<string[]>(
+    initialCampaign?.channels?.length ? initialCampaign.channels : initialChannels,
+  )
   const [posting, setPosting]         = useState(false)
-  const [landingUrl, setLandingUrl]   = useState('')
+  const [landingUrl, setLandingUrl]   = useState(
+    initialCampaign?.landing_page_url || (initialCampaign?.slug ? `${window.location.origin}/lp/${initialCampaign.slug}` : ''),
+  )
   const [metaResult, setMetaResult]   = useState<{ meta_campaign_id?: string } | null>(null)
   const [googleResult, setGoogleResult] = useState<{
     google_campaign_id?: string
@@ -167,9 +224,9 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
     billing?: { required: boolean; status?: string; url?: string } | null
   } | null>(null)
   // New fields
-  const [template, setTemplate]       = useState<LandingTemplate>('default')
+  const [template, setTemplate]       = useState<LandingTemplate>(initialCampaign?.template ?? 'default')
   const [dailyBudget, setDailyBudget] = useState(initialBudget)
-  const [clientId, setClientId]       = useState('')
+  const [clientId, setClientId]       = useState(initialCampaign?.client_id ?? '')
   const [imageUrl, setImageUrl]       = useState('')
   const [insights, setInsights]       = useState<{ competitor_offer?: string; offer_justification?: string } | null>(null)
   // Standalone campaign brief (when opened from + New Campaign without a competitor signal)
@@ -184,25 +241,63 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
   // Meta "Use an existing post" state
   const [postMode, setPostMode]             = useState<'new' | 'existing'>('new')
   const [pagePosts, setPagePosts]           = useState<Array<{ id: string; message?: string; created_time?: string; full_picture?: string; permalink_url?: string }>>([])
+  const [pagePicture, setPagePicture]       = useState<string | null>(null)
   const [loadingPosts, setLoadingPosts]     = useState(false)
   const [postsError, setPostsError]         = useState<string | null>(null)
   const [selectedPostId, setSelectedPostId] = useState('')
+  // Editable Meta targeting & objective (Item 3)
+  const [targetCity, setTargetCity]         = useState(initialCampaign?.target_city ?? '')
+  const [targetCountry, setTargetCountry]   = useState(initialCampaign?.target_country ?? 'DE')
+  const [targetRadiusKm, setTargetRadiusKm] = useState(String(initialCampaign?.target_radius_km ?? 25))
+  const [ageMin, setAgeMin]                 = useState(String(initialCampaign?.target_age_min ?? 18))
+  const [ageMax, setAgeMax]                 = useState(String(initialCampaign?.target_age_max ?? 65))
+  const [metaObjective, setMetaObjective]   = useState(initialCampaign?.meta_objective ?? 'OUTCOME_TRAFFIC')
+  // Mandatory review checkbox replacing forced-edit check (Item 2)
+  const [reviewedAdText, setReviewedAdText] = useState(false)
+  // Confirm "Save as draft or discard?" when closing an unposted draft (Item 10)
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false)
+  const [closingAction, setClosingAction]       = useState(false)
 
-  // Keep defaults aligned when opening modal or after integration data loads
+  // Keep defaults aligned when opening modal or resuming an existing draft
   useEffect(() => {
     if (!open) return
     setLaunchModes({
       meta:   metaReady ? 'self' : 'managed',
       google: googleReady ? 'self' : 'managed',
     })
-    if (step === 'generate') {
-      const ch = counterHint?.channels?.length
-        ? counterHint.channels
-        : [metaIntegration ? 'meta' : null, googleIntegration ? 'google' : null].filter(Boolean) as string[]
-      setSelectedChannels(ch.length > 0 ? ch : ['meta'])
-      setDailyBudget(String(counterHint?.budget ?? opportunityHint?.recommended_budget ?? recommendedMetaBudget))
+    const ch = counterHint?.channels?.length
+      ? counterHint.channels
+      : [metaIntegration ? 'meta' : null, googleIntegration ? 'google' : null].filter(Boolean) as string[]
+    const resolvedChannels = ch.length > 0 ? ch : ['meta']
+
+    if (initialCampaign) {
+      setCampaign(initialCampaign)
+      setStep('preview')
+      setTemplate(initialCampaign.template ?? 'default')
+      setClientId(initialCampaign.client_id ?? '')
+      setDailyBudget(String(initialCampaign.daily_budget ?? recommendedMetaBudget))
+      setSelectedChannels(initialCampaign.channels?.length ? initialCampaign.channels : resolvedChannels)
+      setLandingUrl(
+        initialCampaign.landing_page_url ||
+        (initialCampaign.slug ? `${window.location.origin}/lp/${initialCampaign.slug}` : ''),
+      )
+      setTargetCity(initialCampaign.target_city ?? profile?.city ?? '')
+      setTargetCountry(initialCampaign.target_country ?? inferCountryFromWebsite(profile?.website_url))
+      setTargetRadiusKm(String(initialCampaign.target_radius_km ?? 25))
+      setAgeMin(String(initialCampaign.target_age_min ?? 18))
+      setAgeMax(String(initialCampaign.target_age_max ?? 65))
+      setMetaObjective(initialCampaign.meta_objective ?? 'OUTCOME_TRAFFIC')
+      setReviewedAdText(false)
+      return
     }
-  }, [open, step, metaReady, googleReady, metaIntegration, googleIntegration, counterHint, opportunityHint, recommendedMetaBudget])
+    if (step === 'generate') {
+      setSelectedChannels(resolvedChannels)
+      setDailyBudget(String(counterHint?.budget ?? opportunityHint?.recommended_budget ?? recommendedMetaBudget))
+      setTargetCity(profile?.city ?? '')
+      setTargetCountry(inferCountryFromWebsite(profile?.website_url))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialCampaign?.id, metaReady, googleReady])
 
   const loadPagePosts = async () => {
     if (!metaIntegration?.page_id) return
@@ -210,9 +305,11 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
     setPostsError(null)
     try {
       const { data, error: fnErr } = await invokeFunction<{
+        page_picture?: string | null
         posts?: Array<{ id: string; message?: string; created_time?: string; full_picture?: string; permalink_url?: string }>
       }>('meta-oauth', { action: 'page_posts', page_id: metaIntegration.page_id })
       if (fnErr) throw fnErr
+      if (data?.page_picture) setPagePicture(data.page_picture)
       const posts = data?.posts ?? []
       setPagePosts(posts)
       if (posts.length > 0 && !selectedPostId) setSelectedPostId(posts[0].id)
@@ -316,38 +413,94 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
     setDraft({ ...draft, keywords: draft.keywords.filter(k => k !== kw) })
   }
 
-  const handleClose = () => {
-    const wasLaunched = step === 'posted'
+  const resetAndClose = (wasLaunched = false) => {
     setStep('generate'); setError(null); setCampaign(null); setMetaResult(null); setGoogleResult(null)
     setTemplate('default')
     setDailyBudget(initialBudget)
     setSelectedChannels(initialChannels)
+    setLandingUrl('')
     setClientId(''); setImageUrl(''); setInsights(null)
     setTopic(''); setAudience('')
     setEditing(false); setDraft(null); setEditSaved(false)
     setPostMode('new'); setSelectedPostId(''); setPostsError(null)
+    setReviewedAdText(false); setConfirmCloseOpen(false)
     setLaunchModes({ meta: metaReady ? 'self' : 'managed', google: googleReady ? 'self' : 'managed' })
     setManagedBusinessName('')
     onClose(wasLaunched)
   }
 
-  const generate = async () => {
+  const handleClose = () => {
+    if (step === 'posted') {
+      resetAndClose(true)
+      return
+    }
+    if (step === 'preview' && campaign && campaign.status === 'draft') {
+      setConfirmCloseOpen(true)
+      return
+    }
+    resetAndClose(false)
+  }
+
+  const handleSaveDraftAndClose = async () => {
+    if (!campaign) { resetAndClose(false); return }
+    setClosingAction(true)
+    try {
+      if (editing && draft) await persistEdits()
+      const budgetVal = dailyBudget ? parseFloat(dailyBudget) : null
+      await supabase
+        .from('campaigns')
+        .update({
+          daily_budget: Number.isFinite(budgetVal) ? budgetVal : null,
+          channels: selectedChannels,
+          template,
+          landing_page_url: landingUrl || null,
+          client_id: clientId || null,
+        })
+        .eq('id', campaign.id)
+      qc.invalidateQueries({ queryKey: ['campaigns'] })
+    } finally {
+      setClosingAction(false)
+      resetAndClose(false)
+    }
+  }
+
+  const handleDiscardDraftAndClose = async () => {
+    if (campaign && !initialCampaign && campaign.status === 'draft') {
+      setClosingAction(true)
+      try {
+        await supabase.from('campaigns').delete().eq('id', campaign.id)
+        qc.invalidateQueries({ queryKey: ['campaigns'] })
+      } finally {
+        setClosingAction(false)
+      }
+    }
+    resetAndClose(false)
+  }
+
+  const generate = async (regenerateCampaignId?: string | null) => {
     if (!isProfileComplete(profile)) {
       setError('Please complete your business profile (name, website, industry, city, main offer, selling point) in Settings before generating campaigns.')
       return
     }
-    setLoading(true); setError(null)
+    setLoading(true); setError(null); setReviewedAdText(false)
     try {
       const { data, error: fnError } = await invokeFunction<{
         campaign: Campaign
         insights?: { competitor_offer?: string; offer_justification?: string; suggested_template?: string }
-      }>('generate-campaign', change ? { change_id: change.id } : { topic: topic.trim() || null, audience: audience.trim() || null })
+      }>(
+        'generate-campaign',
+        change
+          ? { change_id: change.id, campaign_id: regenerateCampaignId || null }
+          : { campaign_id: regenerateCampaignId || null, topic: topic.trim() || null, audience: audience.trim() || null },
+      )
       if (fnError) throw fnError
       if (!data?.campaign) throw new Error('No campaign returned')
       setCampaign(data.campaign)
-      if (!landingUrl && data.campaign.slug) {
-        setLandingUrl(`${window.location.origin}/lp/${data.campaign.slug}`)
-      }
+      setLandingUrl(
+        data.campaign.slug
+          ? `${window.location.origin}/lp/${data.campaign.slug}`
+          : (profile?.default_landing_page_url ?? ''),
+      )
       if (data.insights) {
         setInsights({ competitor_offer: data.insights.competitor_offer, offer_justification: data.insights.offer_justification })
         if (data.insights.suggested_template) setTemplate(data.insights.suggested_template as LandingTemplate)
@@ -383,6 +536,11 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
   const postCampaign = async () => {
     if (!campaign) return
 
+    if (!reviewedAdText) {
+      setError('Please tick "I have reviewed the ad text" before posting.')
+      return
+    }
+
     setPosting(true); setError(null)
     try {
       // Flush any open inline edits so every output (Meta, Google, Social, Landing Page)
@@ -394,15 +552,6 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
         setEditing(false)
         setDraft(null)
         setEditSaved(true)
-      }
-
-      // ── Client-side validation before hitting any edge function ──────────
-      const compName = activeCampaign.competitor_name || change?.competitors?.name
-      const copyCheck = validateAdCopy(activeCampaign, compName)
-      if (!copyCheck.valid) {
-        setError('Please edit your ad text before launching.')
-        setPosting(false)
-        return
       }
 
       // A launch happens when channel selected AND (managed mode OR self mode with connected integration)
@@ -461,21 +610,40 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
         (selectedChannels.includes('meta')   && launchModes.meta   === 'managed') ||
         (selectedChannels.includes('google') && launchModes.google === 'managed')
 
-      await supabase
+      const parsedRadius = Math.min(80, Math.max(17, Number(targetRadiusKm) || 25))
+      const parsedAgeMin = Math.min(65, Math.max(18, Number(ageMin) || 18))
+      const parsedAgeMax = Math.min(65, Math.max(parsedAgeMin, Number(ageMax) || 65))
+      const parsedCountry = (targetCountry || 'DE').trim().toUpperCase()
+
+      const baseUpdate: Record<string, unknown> = {
+        status: 'paused',
+        channels: selectedChannels,
+        landing_page_url: landingUrl || null,
+        published: true,
+        template,
+        daily_budget: dailyBudget ? parseFloat(dailyBudget) : null,
+        client_id: clientId || null,
+        launch_mode: anyManaged ? 'managed' : 'self',
+        managed_business_name: anyManaged ? (managedBusinessName || null) : null,
+        managed_provision_status: anyManaged ? 'pending' : 'not_required',
+        target_city: targetCity.trim() || null,
+        target_country: parsedCountry,
+        target_radius_km: parsedRadius,
+        target_age_min: parsedAgeMin,
+        target_age_max: parsedAgeMax,
+        meta_objective: metaObjective,
+      }
+      const { error: dbUpdErr } = await supabase
         .from('campaigns')
-        .update({
-          status: 'paused',
-          channels: selectedChannels,
-          landing_page_url: landingUrl || null,
-          published: true,
-          template,
-          daily_budget: dailyBudget ? parseFloat(dailyBudget) : null,
-          client_id: clientId || null,
-          launch_mode: anyManaged ? 'managed' : 'self',
-          managed_business_name: anyManaged ? (managedBusinessName || null) : null,
-          managed_provision_status: anyManaged ? 'pending' : 'not_required',
-        })
+        .update(baseUpdate)
         .eq('id', activeCampaign.id)
+      if (dbUpdErr) {
+        // Fallback if migration 024 columns aren't present yet
+        for (const col of ['target_city', 'target_country', 'target_radius_km', 'target_age_min', 'target_age_max', 'meta_objective']) {
+          delete baseUpdate[col]
+        }
+        await supabase.from('campaigns').update(baseUpdate).eq('id', activeCampaign.id)
+      }
       qc.invalidateQueries({ queryKey: ['campaigns'] })
 
       const budgetNum = dailyBudget ? Number(dailyBudget) : undefined
@@ -489,6 +657,12 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
             daily_budget_usd: budgetNum,   // backend treats this as account-currency units
             image_url:        usingExistingPost ? undefined : (imageUrl.trim() || undefined),
             existing_post_id: usingExistingPost ? selectedPostId : undefined,
+            target_city:      targetCity.trim() || undefined,
+            target_radius_km: parsedRadius,
+            target_countries: [parsedCountry],
+            age_min:          parsedAgeMin,
+            age_max:          parsedAgeMax,
+            objective:        metaObjective,
           }
         )
         if (launchErr) throw launchErr
@@ -675,7 +849,7 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
               <X size={14} className="shrink-0 mt-0.5" />{error}
             </div>
           )}
-          <Button onClick={generate} disabled={loading} className="w-full">
+          <Button onClick={() => void generate()} disabled={loading} className="w-full">
             {loading
               ? <><Loader2 size={14} className="animate-spin mr-2" />Generating campaign…</>
               : change
@@ -918,10 +1092,45 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
             </div>
           ) : (
             <div className="space-y-3">
-              <Field label="Headline (Google / Search)" value={campaign.headline} />
-              <Field label="Ad Copy" value={campaign.ad_copy} />
-              {campaign.offer && <Field label="Offer" value={campaign.offer} />}
-              {campaign.social_copy && <Field label="Social Post (Instagram / Facebook)" value={campaign.social_copy} multiline />}
+              {/* Google Search text */}
+              <div className="rounded-xl border border-gray-200 p-3 space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
+                  <Search size={11} /> Google Search Ad Copy
+                </p>
+                <Field
+                  label={`Google Headline (${campaign.headline.length}/30 chars)`}
+                  value={campaign.headline}
+                />
+                <Field
+                  label={`Google Description (${campaign.ad_copy.length}/90 chars)`}
+                  value={campaign.ad_copy}
+                />
+                {campaign.offer && <Field label="Offer" value={campaign.offer} />}
+              </div>
+
+              {/* Meta Ad text + live Facebook preview (when creating new ad) */}
+              <div className="rounded-xl border border-indigo-200 bg-indigo-tint/40 p-3 space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                  <Globe size={11} /> Meta Ad (Facebook &amp; Instagram)
+                </p>
+                <Field label="Primary Text" value={campaign.social_copy || campaign.ad_copy} multiline />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <Field label="Meta Headline" value={campaign.headline} />
+                  <Field label="Call-to-action Button" value="Learn More" />
+                </div>
+                {postMode === 'new' && (
+                  <FacebookAdPreview
+                    pageName={metaIntegration?.page_name ?? profile?.business_name ?? 'Your Facebook Page'}
+                    pagePicture={pagePicture}
+                    primaryText={campaign.social_copy || campaign.ad_copy}
+                    headline={campaign.headline}
+                    offer={campaign.offer}
+                    imageUrl={imageUrl.trim() || null}
+                    linkUrl={landingUrl || undefined}
+                    ctaLabel="Learn More"
+                  />
+                )}
+              </div>
 
               {campaign.keywords.length > 0 && (
                 <div className="bg-gray-50 rounded-lg p-3">
@@ -1074,13 +1283,93 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
           {(metaSelected || googleSelected) && (
             <div className="space-y-3">
               {metaSelected && (
-                <LaunchModeChooser
-                  platform="Meta"
-                  connected={!!metaIntegration}
-                  isExpired={metaExpired}
-                  mode={launchModes.meta ?? 'managed'}
-                  onChange={mode => setLaunchModes(prev => ({ ...prev, meta: mode }))}
-                />
+                <div className="space-y-2.5">
+                  <LaunchModeChooser
+                    platform="Meta"
+                    connected={!!metaIntegration}
+                    isExpired={metaExpired}
+                    mode={launchModes.meta ?? 'managed'}
+                    pageName={metaIntegration?.page_name}
+                    accountName={metaIntegration?.account_name ?? metaIntegration?.account_id}
+                    onChange={mode => setLaunchModes(prev => ({ ...prev, meta: mode }))}
+                  />
+
+                  {/* Targeting & objective controls (Item 3) */}
+                  {(launchModes.meta === 'self' || !metaIntegration) && (
+                    <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2.5">
+                      <p className="text-xs font-semibold text-gray-700">Meta Campaign Objective &amp; Audience Targeting</p>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-gray-500 mb-1">Campaign objective</label>
+                        <select
+                          value={metaObjective}
+                          onChange={e => setMetaObjective(e.target.value)}
+                          className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                        >
+                          {META_OBJECTIVES.map(o => (
+                            <option key={o.id} value={o.id}>{o.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="col-span-2 sm:col-span-1">
+                          <label className="block text-[11px] font-semibold text-gray-500 mb-1">Location (City)</label>
+                          <input
+                            type="text"
+                            value={targetCity}
+                            onChange={e => setTargetCity(e.target.value)}
+                            placeholder="e.g. Berlin"
+                            className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-gray-500 mb-1">Radius (km)</label>
+                          <select
+                            value={targetRadiusKm}
+                            onChange={e => setTargetRadiusKm(e.target.value)}
+                            className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          >
+                            {[17, 25, 40, 60, 80].map(km => (
+                              <option key={km} value={km}>{km} km</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-gray-500 mb-1">Country</label>
+                          <input
+                            type="text"
+                            maxLength={2}
+                            value={targetCountry}
+                            onChange={e => setTargetCountry(e.target.value.toUpperCase())}
+                            placeholder="DE"
+                            className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs uppercase focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-gray-500 mb-1">Age range</label>
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={18}
+                              max={65}
+                              value={ageMin}
+                              onChange={e => setAgeMin(e.target.value)}
+                              className="w-full bg-white border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-center"
+                            />
+                            <span className="text-xs text-gray-400">–</span>
+                            <input
+                              type="number"
+                              min={18}
+                              max={65}
+                              value={ageMax}
+                              onChange={e => setAgeMax(e.target.value)}
+                              className="w-full bg-white border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-center"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
               {googleSelected && (
                 <LaunchModeChooser
@@ -1208,32 +1497,60 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
                   ) : pagePosts.length === 0 ? (
                     <p className="text-xs text-gray-500">No published posts found on this Facebook Page yet.</p>
                   ) : (
-                    <div className="max-h-44 overflow-y-auto space-y-1.5">
-                      {pagePosts.map(post => {
-                        const active = selectedPostId === post.id
+                    <div className="space-y-3">
+                      <div className="max-h-48 overflow-y-auto space-y-1.5">
+                        {pagePosts.map(post => {
+                          const active = selectedPostId === post.id
+                          return (
+                            <button
+                              key={post.id}
+                              type="button"
+                              onClick={() => setSelectedPostId(post.id)}
+                              className={`w-full text-left flex items-start gap-2.5 p-2.5 rounded-lg text-xs transition-colors ${
+                                active
+                                  ? 'border-2 border-primary bg-indigo-tint ring-2 ring-primary/20'
+                                  : 'border border-gray-200 bg-white hover:border-gray-300'
+                              }`}
+                            >
+                              {post.full_picture && (
+                                <img src={post.full_picture} alt="" className="w-10 h-10 rounded object-cover shrink-0" />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="font-medium text-gray-800 line-clamp-2">
+                                    {post.message || '(Post without text)'}
+                                  </p>
+                                  {active && (
+                                    <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold bg-primary text-white px-2 py-0.5 rounded-full">
+                                      <Check size={10} /> Selected
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[10px] text-gray-400 mt-0.5">
+                                  {post.created_time ? new Date(post.created_time).toLocaleDateString('de-DE') : post.id} · ID {post.id}
+                                </p>
+                              </div>
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      {(() => {
+                        const chosen = pagePosts.find(p => p.id === selectedPostId)
+                        if (!chosen) return null
                         return (
-                          <button
-                            key={post.id}
-                            type="button"
-                            onClick={() => setSelectedPostId(post.id)}
-                            className={`w-full text-left flex items-start gap-2.5 p-2 rounded-lg border text-xs transition-colors ${
-                              active ? 'border-primary bg-indigo-tint' : 'border-gray-200 bg-white hover:border-gray-300'
-                            }`}
-                          >
-                            {post.full_picture && (
-                              <img src={post.full_picture} alt="" className="w-10 h-10 rounded object-cover shrink-0" />
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <p className="font-medium text-gray-800 line-clamp-2">
-                                {post.message || '(Post without text)'}
-                              </p>
-                              <p className="text-[10px] text-gray-400 mt-0.5">
-                                {post.created_time ? new Date(post.created_time).toLocaleDateString('de-DE') : post.id}
-                              </p>
-                            </div>
-                          </button>
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold text-gray-600">Selected post preview:</p>
+                            <FacebookAdPreview
+                              pageName={metaIntegration?.page_name ?? 'Facebook Page'}
+                              pagePicture={pagePicture}
+                              primaryText={chosen.message || '(Post without text)'}
+                              imageUrl={chosen.full_picture ?? null}
+                              linkUrl={chosen.permalink_url || undefined}
+                            />
+                          </div>
                         )
-                      })}
+                      })()}
                     </div>
                   )}
                 </div>
@@ -1260,6 +1577,37 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
             </div>
           )}
 
+          <label className="flex items-center gap-2.5 p-3 rounded-xl border border-gray-200 bg-gray-50 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={reviewedAdText}
+              onChange={e => { setReviewedAdText(e.target.checked); if (error) setError(null) }}
+              className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
+            />
+            <span className="text-xs font-semibold text-gray-700">
+              I have reviewed the ad text
+            </span>
+          </label>
+
+          {confirmCloseOpen && (
+            <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 space-y-2.5">
+              <p className="text-xs font-semibold text-amber-900">
+                Save this campaign as a draft or discard it?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={handleSaveDraftAndClose} disabled={closingAction}>
+                  Save as draft
+                </Button>
+                <Button size="sm" variant="secondary" onClick={handleDiscardDraftAndClose} disabled={closingAction}>
+                  Discard
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmCloseOpen(false)} disabled={closingAction}>
+                  Keep editing
+                </Button>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-100 rounded-lg text-sm text-red-700">
               <X size={14} className="shrink-0 mt-0.5" />{error}
@@ -1267,8 +1615,10 @@ export function CampaignModal({ change = null, open, onClose, opportunityHint, c
           )}
 
           <div className="flex gap-2 pt-1">
-            <Button variant="ghost" onClick={() => setStep('generate')} className="flex-1">Regenerate</Button>
-            <Button onClick={postCampaign} disabled={posting} className="flex-1">
+            <Button variant="ghost" onClick={() => void generate(campaign.id)} disabled={loading} className="flex-1">
+              {loading ? <><Loader2 size={14} className="animate-spin mr-2" />Regenerating…</> : 'Regenerate'}
+            </Button>
+            <Button onClick={postCampaign} disabled={posting || !reviewedAdText} className="flex-1">
               {posting
                 ? <><Loader2 size={14} className="animate-spin mr-2" />Posting…</>
                 : <><Rocket size={14} className="mr-2" />Post Campaign</>
@@ -1432,12 +1782,16 @@ function LaunchModeChooser({
   connected,
   isExpired,
   mode,
+  pageName,
+  accountName,
   onChange,
 }: {
   platform: 'Meta' | 'Google Ads'
   connected: boolean
   isExpired?: boolean
   mode: 'self' | 'managed'
+  pageName?: string | null
+  accountName?: string | null
   onChange: (mode: 'self' | 'managed') => void
 }) {
   return (
@@ -1476,11 +1830,21 @@ function LaunchModeChooser({
               )}
             </div>
             <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
-              {connected && !isExpired
-                ? "Your account is linked — we'll launch directly."
-                : connected && isExpired
-                ? <>Token expired. Please <Link to="/settings" className="text-red-600 underline font-medium">reconnect in Settings</Link>.</>
-                : <>You'll need to <Link to="/settings" className="text-primary underline">connect in Settings</Link> first.</>}
+              {connected && !isExpired ? (
+                platform === 'Meta' ? (
+                  <>
+                    Facebook Page: <span className="font-semibold text-gray-700">{pageName || 'None'}</span> · Ad account:{' '}
+                    <span className="font-semibold text-gray-700">{accountName || 'Linked'}</span>{' '}
+                    <Link to="/settings" className="text-primary underline font-medium">Change</Link>
+                  </>
+                ) : (
+                  "Your account is linked — we'll launch directly."
+                )
+              ) : connected && isExpired ? (
+                <>Token expired. Please <Link to="/settings" className="text-red-600 underline font-medium">reconnect in Settings</Link>.</>
+              ) : (
+                <>You'll need to <Link to="/settings" className="text-primary underline">connect in Settings</Link> first.</>
+              )}
             </p>
           </div>
         </button>

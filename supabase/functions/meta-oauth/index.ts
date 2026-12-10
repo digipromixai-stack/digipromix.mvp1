@@ -184,13 +184,18 @@ Deno.serve(async (req) => {
       }
 
       const userToken = integration.access_token as string
-      // Exchange for a Page Access Token so /{page-id}/published_posts works reliably
+      // Exchange for a Page Access Token + fetch Page name and profile picture
       let pageToken = userToken
+      let pageName: string | null = null
+      let pagePicture: string | null = null
       try {
-        const pageInfo = await graphGet(`/${targetPageId}?fields=access_token`, userToken)
+        const pageInfo = await graphGet(`/${targetPageId}?fields=access_token,name,picture{url}`, userToken)
         if (typeof pageInfo?.access_token === 'string' && pageInfo.access_token) {
           pageToken = pageInfo.access_token
         }
+        if (typeof pageInfo?.name === 'string') pageName = pageInfo.name
+        const picUrl = (pageInfo?.picture as { data?: { url?: string } } | undefined)?.data?.url
+        if (typeof picUrl === 'string') pagePicture = picUrl
       } catch { /* fall back to user token */ }
 
       const postsData = await graphGet(
@@ -201,9 +206,12 @@ Deno.serve(async (req) => {
         return json({ error: postsData.error.message ?? 'Failed to fetch Page posts' }, 400)
       }
 
+      const rawPosts = dedupeById((postsData?.data as MetaRecord[] | undefined) ?? [])
       return json({
         page_id: targetPageId,
-        posts: (postsData?.data as unknown[] | undefined) ?? [],
+        page_name: pageName,
+        page_picture: pagePicture,
+        posts: rawPosts,
       })
     }
 

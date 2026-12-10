@@ -236,6 +236,13 @@ export interface Campaign {
   launch_mode: 'self' | 'managed'
   managed_business_name: string | null
   managed_provision_status: 'not_required' | 'pending' | 'provisioning' | 'active' | 'failed'
+  // Targeting & Meta objective (migration 024)
+  target_city?: string | null
+  target_country?: string | null
+  target_radius_km?: number | null
+  target_age_min?: number | null
+  target_age_max?: number | null
+  meta_objective?: string | null
   // MVP 2.0 Budget Prediction Engine (predict-budget edge fn)
   predicted_leads: number | null
   predicted_cpc: number | null
