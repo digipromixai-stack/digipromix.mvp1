@@ -9,12 +9,12 @@ import { CampaignModal } from '../components/campaigns/CampaignModal'
 import { useDetectedChanges } from '../hooks/useDetectedChanges'
 import { useCampaigns } from '../hooks/useCampaigns'
 import { useMetaIntegration, useGoogleAdsIntegration, minDailyForCurrency } from '../hooks/useAdIntegrations'
+import { useValuePerLead, useProfile } from '../hooks/useProfile'
 import { timeAgo } from '../lib/utils'
 import type { Campaign, DetectedChangeWithCompetitor, Opportunity } from '../types/database.types'
 import { SourceTag, InfoTooltip } from '../components/ui/MetricMeta'
 import { opportunityEconomics } from '../lib/economics'
 import { useOpportunities } from '../hooks/useOpportunities'
-import { useValuePerLead } from '../hooks/useProfile'
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -51,9 +51,9 @@ function getInitial(name = '') { return (name[0] ?? '?').toUpperCase() }
 
 // ── Helpers: generate counter content from real signal data ───────────────────
 
-function genHeadlines(c: DetectedChangeWithCompetitor): [string, string] {
+function genHeadlines(c: DetectedChangeWithCompetitor, ownIndustry?: string | null): [string, string] {
   const t = c.change_type
-  const industry = c.competitors?.industry?.trim()
+  const industry = ownIndustry?.trim()
   const comp = c.competitors?.name?.trim()
   if (t === 'price_change')
     return ['Transparent Pricing & Clear Value', 'Compare Plans Built for Reliability']
@@ -63,8 +63,8 @@ function genHeadlines(c: DetectedChangeWithCompetitor): [string, string] {
     return ['Discover the Smarter Choice in Your Market', 'Solutions Tailored to Your Goals']
   if (industry) {
     return [
-      `Trusted ${industry} Solutions — Ready to Start`,
-      comp ? `Respond to ${comp} with Clear Value` : `Direct ${industry} Response Campaign`,
+      `Trusted ${industry} Solutions`,
+      comp ? `Respond to ${comp} with Clear Value` : `${industry} — Ready to Start`,
     ]
   }
   return [
@@ -102,21 +102,24 @@ function CampaignSignalRow({
   change,
   activeCampaign,
   opportunity,
+  ownIndustry,
   onCounter,
 }: {
   change: DetectedChangeWithCompetitor
   activeCampaign: Campaign | null
   opportunity: Opportunity | null
+  ownIndustry?: string | null
   onCounter: () => void
 }) {
   const sev  = SEV[change.severity] ?? SEV.low
   const typ  = TYPE[change.change_type] ?? TYPE.content_change
   const comp = change.competitors?.name ?? 'Unknown'
   const domain = change.competitors?.website_url?.replace(/^https?:\/\//, '').replace(/\/$/, '') ?? ''
-  const industry = change.competitors?.industry ?? 'General'
+  const industry = ownIndustry?.trim() || change.competitors?.industry || 'General'
 
-  const isLive = activeCampaign != null && activeCampaign.status !== 'draft'
-  const headline = activeCampaign?.headline ?? genHeadlines(change)[0]
+  const isLive   = activeCampaign?.status === 'active'
+  const isPaused = activeCampaign?.status === 'paused'
+  const headline = activeCampaign?.headline ?? genHeadlines(change, ownIndustry)[0]
 
   const valuePerLead = useValuePerLead()
   // Numbers come from the scored opportunity for this signal, so they match
@@ -156,12 +159,12 @@ function CampaignSignalRow({
           <p className="text-xs text-on-surface-variant mb-3 line-clamp-2">{change.description}</p>
         )}
 
-        <div className={`rounded-xl p-3 mb-3 ${isLive ? 'bg-success/10' : 'bg-indigo-tint'}`}>
-          <p className={`text-[10px] font-bold uppercase tracking-widest mb-1 flex items-center gap-1 ${isLive ? 'text-success' : 'text-primary'}`}>
+        <div className={`rounded-xl p-3 mb-3 ${isLive ? 'bg-success/10' : isPaused ? 'bg-orange-tint' : 'bg-indigo-tint'}`}>
+          <p className={`text-[10px] font-bold uppercase tracking-widest mb-1 flex items-center gap-1 ${isLive ? 'text-success' : isPaused ? 'text-warning' : 'text-primary'}`}>
             <Sparkles size={11} />
-            {isLive ? 'Active Counter Campaign' : 'AI Recommended Counter'}
+            {isLive ? 'Active Counter Campaign' : isPaused ? 'Paused Counter Campaign' : 'AI Recommended Counter'}
           </p>
-          <p className={`text-sm font-bold italic leading-snug ${isLive ? 'text-success' : 'text-primary'}`}>
+          <p className={`text-sm font-bold italic leading-snug ${isLive ? 'text-success' : isPaused ? 'text-warning' : 'text-primary'}`}>
             "{headline}"
           </p>
         </div>
@@ -202,14 +205,14 @@ function CampaignSignalRow({
 
       {/* Right: action */}
       <div className="flex flex-row sm:flex-col items-center sm:items-end justify-between sm:w-52 shrink-0 gap-2">
-        {isLive ? (
+        {(isLive || isPaused) && activeCampaign ? (
           <>
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-success bg-success/10 px-3 py-1.5 rounded-lg">
-              <CheckCircle2 size={13} /> Live
+            <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg ${isLive ? 'text-success bg-success/10' : 'text-warning bg-orange-tint'}`}>
+              <CheckCircle2 size={13} /> {isLive ? 'Live' : 'Paused'}
             </span>
-            <p className="text-xs text-on-surface-variant text-right">{activeCampaign?.campaign_name}</p>
-            <Link to="/campaigns" className="text-xs font-semibold text-primary inline-flex items-center gap-1 hover:underline">
-              View Analytics <ArrowRight size={11} />
+            <p className="text-xs text-on-surface-variant text-right">{activeCampaign.campaign_name}</p>
+            <Link to={`/campaigns/${activeCampaign.id}`} className="text-xs font-semibold text-primary inline-flex items-center gap-1 hover:underline">
+              View Campaign <ArrowRight size={11} />
             </Link>
           </>
         ) : (
@@ -246,6 +249,7 @@ export function InterceptionPage() {
   const { data: changes = [], isLoading } = useDetectedChanges({ limit: 100 })
   const { data: campaigns = [] }          = useCampaigns()
   const { data: opportunities = [] }      = useOpportunities({ limit: 200 })
+  const { data: profile }                 = useProfile()
   const { metaIntegration }               = useMetaIntegration()
   const { googleIntegration }             = useGoogleAdsIntegration()
 
@@ -285,7 +289,7 @@ export function InterceptionPage() {
     setInterceptTarget(change)
   }
 
-  const targetHeadlines = interceptTarget ? genHeadlines(interceptTarget) : null
+  const targetHeadlines = interceptTarget ? genHeadlines(interceptTarget, profile?.industry) : null
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
@@ -344,6 +348,7 @@ export function InterceptionPage() {
               change={c}
               activeCampaign={campaignByChangeId.get(c.id) ?? null}
               opportunity={opportunityByChangeId.get(c.id) ?? null}
+              ownIndustry={profile?.industry}
               onCounter={() => handleLaunch(c)}
             />
           ))}

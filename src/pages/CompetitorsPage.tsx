@@ -26,17 +26,18 @@ interface IntelStats {
   lastAt: string | null
   lastTitle: string | null
   lastDescription: string | null
+  promoTitle: string | null
 }
 
-const EMPTY_INTEL: IntelStats = { total7d: 0, high7d: 0, types: [], lastAt: null, lastTitle: null, lastDescription: null }
+const EMPTY_INTEL: IntelStats = { total7d: 0, high7d: 0, types: [], lastAt: null, lastTitle: null, lastDescription: null, promoTitle: null }
 
 function computeAggression(intel: IntelStats) {
-  // If only minor content/banner changes with no high-severity events, cap aggression at 20
-  const hasMajor = intel.high7d > 0 || intel.types.some(t => t === 'promotion' || t === 'price_change' || t === 'campaign_launch')
-  if (!hasMajor) {
+  // Require real promo/price/campaign activity AND high severity; cap minor content updates at 20
+  const hasMajor = intel.types.some(t => t === 'promotion' || t === 'price_change' || t === 'campaign_launch')
+  if (!hasMajor || intel.high7d === 0) {
     return Math.min(20, intel.total7d * 3)
   }
-  return Math.min(100, intel.high7d * 20 + intel.total7d * 5)
+  return Math.min(100, intel.high7d * 22 + Math.min(6, intel.total7d) * 5)
 }
 function threatTone(aggression: number) {
   if (aggression >= 70) return { label: 'High risk', pill: 'bg-red-tint text-danger' }
@@ -44,10 +45,8 @@ function threatTone(aggression: number) {
   return { label: 'Low risk', pill: 'bg-primary-container text-on-primary-container' }
 }
 function churnRisk(aggression: number, high7d: number, hasMajor: boolean) {
-  // Only a level, never a percentage: we have no customer-loss data, so a
-  // "XX%" would be invented. Nothing is shown for small content updates.
-  if (!hasMajor || high7d === 0) return null
-  return { label: aggression >= 70 ? 'HIGH' : aggression >= 35 ? 'MEDIUM' : 'LOW' }
+  if (!hasMajor || high7d < 2 || aggression < 70) return null
+  return { label: aggression >= 70 ? 'HIGH' : 'MEDIUM' }
 }
 function whyText(name: string, intel: IntelStats) {
   if (intel.total7d === 0) {
@@ -127,7 +126,7 @@ function CompetitorCard({ competitor, intel }: { competitor: Competitor; intel: 
           </div>
           <div className="min-w-0">
             <p className="text-[10.5px] text-on-surface-variant mb-1">Active Promotion</p>
-            <p className="font-mono text-[14.5px] font-semibold text-on-surface truncate">{intel.lastTitle ?? 'None detected'}</p>
+            <p className="font-mono text-[14.5px] font-semibold text-on-surface truncate">{intel.promoTitle ?? 'None detected'}</p>
           </div>
           <div>
             <p className="text-[10.5px] text-on-surface-variant mb-1">Signals (7d)</p>
@@ -266,11 +265,15 @@ export function CompetitorsPage() {
   const intelMap = useMemo(() => {
     const map: Record<string, IntelStats> = {}
     for (const c of recentChanges) {
+      if (c.change_type === 'content_change' && /~\s*0\s+new lines/i.test(c.description ?? '')) continue
       if (!map[c.competitor_id]) map[c.competitor_id] = { ...EMPTY_INTEL, types: [] }
       const s = map[c.competitor_id]
       s.total7d++
-      if (c.severity === 'high') s.high7d++
+      if (c.severity === 'high' && c.change_type !== 'content_change') s.high7d++
       if (!s.types.includes(c.change_type)) s.types.push(c.change_type)
+      if ((c.change_type === 'promotion' || c.change_type === 'price_change' || c.change_type === 'campaign_launch') && !s.promoTitle) {
+        s.promoTitle = c.title
+      }
       if (!s.lastAt || c.detected_at > s.lastAt) {
         s.lastAt = c.detected_at
         s.lastTitle = c.title
@@ -288,8 +291,12 @@ export function CompetitorsPage() {
     })
   }, [competitors, intelMap])
 
-  const totalSignals7d = recentChanges.length
-  const highThreats = recentChanges.filter(c => c.severity === 'high').length
+  const meaningfulRecent = useMemo(
+    () => recentChanges.filter(c => !(c.change_type === 'content_change' && /~\s*0\s+new lines/i.test(c.description ?? ''))),
+    [recentChanges],
+  )
+  const totalSignals7d = meaningfulRecent.length
+  const highThreats = meaningfulRecent.filter(c => c.severity === 'high' && c.change_type !== 'content_change').length
   const volatility = highThreats >= 3 ? 'High' : (highThreats >= 1 || totalSignals7d >= 5) ? 'Moderate' : 'Low'
   const volatilityClass = volatility === 'High' ? 'text-danger' : volatility === 'Moderate' ? 'text-warning' : 'text-primary'
 

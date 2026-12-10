@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useMetaIntegration, useGoogleAdsIntegration, minDailyForCurrency } from '../../hooks/useAdIntegrations'
 import { useClients } from '../../hooks/useClients'
 import { useProfile, isProfileComplete } from '../../hooks/useProfile'
+import { useAuth } from '../../contexts/AuthContext'
 import type { Campaign, LandingTemplate } from '../../types/database.types'
 import type { DetectedChangeWithCompetitor } from '../../types/database.types'
 import { confidenceLevel } from '../ui/MetricMeta'
@@ -191,6 +192,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
   const qc = useQueryClient()
   const { metaIntegration, isExpired: metaExpired }    = useMetaIntegration()
   const { googleIntegration, isExpired: googleExpired }  = useGoogleAdsIntegration()
+  const { businessId }         = useAuth()
   const { data: clients = [] } = useClients()
   const { data: profile }      = useProfile()
 
@@ -513,6 +515,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
         predicted_cpl: number; confidence_score: number
       }>('predict-budget', {
         campaign_id: data.campaign.id,
+        daily_budget: Number(dailyBudget) || undefined,
         days: 7,
       }).then(({ data: pred }) => {
         if (pred) {
@@ -615,6 +618,16 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
       const parsedAgeMax = Math.min(65, Math.max(parsedAgeMin, Number(ageMax) || 65))
       const parsedCountry = (targetCountry || 'DE').trim().toUpperCase()
 
+      let whatsappNumber: string | null = null
+      if (businessId) {
+        const { data: ap } = await supabase
+          .from('alert_preferences')
+          .select('whatsapp_number')
+          .eq('user_id', businessId)
+          .maybeSingle()
+        whatsappNumber = (ap as { whatsapp_number?: string | null } | null)?.whatsapp_number?.trim() || null
+      }
+
       const baseUpdate: Record<string, unknown> = {
         status: 'paused',
         channels: selectedChannels,
@@ -632,14 +645,20 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
         target_age_min: parsedAgeMin,
         target_age_max: parsedAgeMax,
         meta_objective: metaObjective,
+        advertiser_impressum_url: profile?.advertiser_impressum_url?.trim() || null,
+        advertiser_privacy_url: profile?.advertiser_privacy_url?.trim() || null,
+        whatsapp_number: whatsappNumber,
       }
       const { error: dbUpdErr } = await supabase
         .from('campaigns')
         .update(baseUpdate)
         .eq('id', activeCampaign.id)
       if (dbUpdErr) {
-        // Fallback if migration 024 columns aren't present yet
-        for (const col of ['target_city', 'target_country', 'target_radius_km', 'target_age_min', 'target_age_max', 'meta_objective']) {
+        // Fallback if migration 024/025 columns aren't present yet
+        for (const col of [
+          'target_city', 'target_country', 'target_radius_km', 'target_age_min', 'target_age_max',
+          'meta_objective', 'advertiser_impressum_url', 'advertiser_privacy_url', 'whatsapp_number',
+        ]) {
           delete baseUpdate[col]
         }
         await supabase.from('campaigns').update(baseUpdate).eq('id', activeCampaign.id)
@@ -875,7 +894,9 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
             <div className="rounded-xl border border-secondary/20 bg-indigo-tint p-3">
               <div className="flex items-center gap-1.5 mb-2">
                 <Sparkles size={12} className="text-violet-600" />
-                <span className="text-[10px] font-bold uppercase tracking-wider text-secondary">AI Budget Prediction — 7-day outlook</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-secondary">
+                  AI Budget Prediction — 7-day outlook (@ {formatDecimal(Number(dailyBudget) || campaign.daily_budget || 10, 0)}/day)
+                </span>
                 {campaign.confidence_score != null && (
                   <span className="ml-auto text-[10px] text-violet-600 font-semibold">
                     {confidenceLevel(campaign.confidence_score)} confidence
@@ -886,7 +907,13 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                 {campaign.predicted_leads != null && (
                   <div className="bg-white/70 rounded-lg p-2 text-center">
                     <div className="text-[9px] uppercase tracking-wide text-gray-400 mb-0.5">Est. leads</div>
-                    <div className="text-sm font-bold text-gray-900">{Math.round(campaign.predicted_leads) || '<1'}</div>
+                    <div className="text-sm font-bold text-gray-900">
+                      {campaign.predicted_leads <= 0
+                        ? '0'
+                        : campaign.predicted_leads < 1
+                          ? formatDecimal(campaign.predicted_leads, 1)
+                          : Math.round(campaign.predicted_leads)}
+                    </div>
                   </div>
                 )}
                 {campaign.predicted_cpc != null && (
@@ -910,7 +937,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
             <div className="bg-amber-50 border border-amber-100 rounded-xl p-3 space-y-1.5">
               {insights.competitor_offer && (
                 <p className="text-xs text-amber-700">
-                  <span className="font-semibold">Their offer:</span> {insights.competitor_offer}
+                  <span className="font-semibold">{campaign.change_id ? 'Their offer:' : 'Market angle:'}</span> {insights.competitor_offer}
                 </p>
               )}
               {insights.offer_justification && (
@@ -988,8 +1015,10 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
               {/* Ad Copy */}
               <div>
                 <label className="text-xs font-semibold text-gray-400 uppercase tracking-wide flex items-center justify-between mb-1">
-                  Ad Copy
-                  <span className="font-mono text-gray-300">{draft.ad_copy.length} chars</span>
+                  Ad Copy (Google Description — max 90 chars)
+                  <span className={`font-mono ${draft.ad_copy.length > 90 ? 'text-red-500' : 'text-gray-300'}`}>
+                    {draft.ad_copy.length}/90
+                  </span>
                 </label>
                 <textarea
                   rows={3}
@@ -997,6 +1026,9 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                   onChange={e => setDraft({ ...draft, ad_copy: e.target.value })}
                   className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 resize-none"
                 />
+                {draft.ad_copy.length > 90 && (
+                  <p className="text-[10px] text-orange-600 mt-0.5">Google Ads truncates descriptions at 90 chars — first 90 will be used</p>
+                )}
               </div>
 
               {/* Offer */}
@@ -1098,11 +1130,11 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                   <Search size={11} /> Google Search Ad Copy
                 </p>
                 <Field
-                  label={`Google Headline (${campaign.headline.length}/30 chars)`}
+                  label={`Google Headline (${campaign.headline.length}/30 chars${campaign.headline.length > 30 ? ' — exceeds limit' : ''})`}
                   value={campaign.headline}
                 />
                 <Field
-                  label={`Google Description (${campaign.ad_copy.length}/90 chars)`}
+                  label={`Google Description (${campaign.ad_copy.length}/90 chars${campaign.ad_copy.length > 90 ? ' — exceeds limit' : ''})`}
                   value={campaign.ad_copy}
                 />
                 {campaign.offer && <Field label="Offer" value={campaign.offer} />}

@@ -878,16 +878,49 @@ Deno.serve(async (req) => {
       const { data: freshSignals } = await sigQ
 
       if (freshSignals && freshSignals.length > 0) {
-        const freshIds = freshSignals.map((s) => s.id as string)
-
         // Skip signals that already have an opportunity
         const { data: existingOps } = await admin
           .from('opportunities')
-          .select('signal_id')
-          .in('signal_id', freshIds)
+          .select('user_id, signal_id, title, metadata')
+          .eq('status', 'open')
 
-        const usedSigIds = new Set((existingOps ?? []).map((o) => o.signal_id as string))
-        const toScore = freshSignals.filter((s) => !usedSigIds.has(s.id as string))
+        const usedSigIds = new Set((existingOps ?? []).map((o) => o.signal_id as string).filter(Boolean))
+        const existingKeywords = new Set(
+          (existingOps ?? [])
+            .map((o) => `${o.user_id}|${((o.metadata as { keyword?: string } | null)?.keyword ?? o.title ?? '').toLowerCase()}`)
+            .filter((k) => !k.endsWith('|')),
+        )
+
+        // Load users' configured business industries so we never emit mismatched standalone industry signals
+        const sigUserIds = [...new Set(freshSignals.map((s) => s.user_id as string))]
+        const { data: userProfiles } = await admin
+          .from('profiles')
+          .select('id, industry')
+          .in('id', sigUserIds)
+        const profileIndustryByUser = new Map<string, string>(
+          (userProfiles ?? []).map((p: { id: string; industry: string | null }) => [p.id, (p.industry ?? '').toLowerCase()]),
+        )
+
+        const seenKeywordPerUser = new Set<string>()
+        const toScore = freshSignals.filter((s) => {
+          if (usedSigIds.has(s.id as string)) return false
+          const uid = s.user_id as string
+          const kwKey = `${uid}|${String(s.keyword ?? '').toLowerCase().trim()}`
+          if (s.keyword && (seenKeywordPerUser.has(kwKey) || existingKeywords.has(kwKey))) {
+            return false
+          }
+          // Skip signals whose industry clearly belongs to a completely different sector than the user's profile
+          const sigInd = String(s.industry ?? '').toLowerCase().trim()
+          const profInd = profileIndustryByUser.get(uid) ?? ''
+          if (sigInd && profInd) {
+            const profWords = profInd.split(/[\s,/&]+/).filter((w) => w.length >= 3)
+            const sigWords  = sigInd.split(/[\s,/&]+/).filter((w) => w.length >= 3)
+            const overlaps = profWords.some((w) => sigInd.includes(w)) || sigWords.some((w) => profInd.includes(w))
+            if (!overlaps) return false
+          }
+          if (s.keyword) seenKeywordPerUser.add(kwKey)
+          return true
+        })
 
         const sigRows: Record<string, unknown>[] = []
 
@@ -914,9 +947,10 @@ Deno.serve(async (req) => {
           const baseline  = baselineFor(industry)
           const oppFactor = 0.5 + (score / 100) * 0.8
           const adjCpc    = baseline.cpc * (2 - oppFactor)
-          const recBudget = Math.max(10, Math.round(adjCpc * 30))
-          const expLeads  = Math.max(0, Math.round(
-            ((recBudget * 7) / adjCpc) * baseline.conversion_rate,
+          const growthMul = Math.min(2.2, 1 + Math.max(0, growth - 25) / 180)
+          const recBudget = Math.max(15, Math.round(adjCpc * 22 * growthMul))
+          const expLeads  = Math.max(1, Math.round(
+            ((recBudget * 7) / adjCpc) * baseline.conversion_rate * (0.9 + (score / 250)),
           ))
           const cpl = expLeads > 0
             ? Math.round((recBudget * 7 / expLeads) * 100) / 100
@@ -938,17 +972,17 @@ Deno.serve(async (req) => {
           if (isTrend) {
             const backend = (payload.backend as string | null) ?? 'google_trends'
             const source  = backend === 'serpapi' ? 'Google Trends' : 'Trending searches'
-            title       = `Search demand for "${kw}" spiking +${growth}% — act before CPCs rise`
-            description = `${source} detected a ${growth}% surge in searches for "${kw}"${location ? ` in ${location}` : ''}. This window closes as competitors respond and CPCs climb.`
+            title       = `Search demand for "${kw}" increased +${growth}%`
+            description = `${source} detected a ${growth}% increase in searches for "${kw}"${location ? ` in ${location}` : ''}.`
             action      = growth >= 50
-              ? `Launch a targeted campaign NOW — demand is surging and CPCs will rise within days.`
-              : `Strong search demand signal — launch within the week to get ahead of competitors.`
+              ? `Create a targeted campaign around "${kw}" while search demand is rising.`
+              : `Consider testing a campaign for "${kw}" this week based on rising search demand.`
           } else {
             const recentCount = (payload.recent_count as number | null) ?? 0
             const baseCount   = (payload.baseline_count as number | null) ?? 0
-            title       = `Competitor ad spend surging +${growth}%${industry ? ` in ${industry}` : ''} — counter before they dominate`
-            description = `Meta Ad Library shows a ${growth}% spike in competitor ad volume${industry ? ` in the ${industry} space` : ''}${location ? ` (${location})` : ''}${recentCount ? ` — ${recentCount} ads active vs baseline of ${baseCount}` : ''}. They are scaling aggressively.`
-            action      = `Launch a counter-campaign now while their CPCs are still manageable.`
+            title       = `Ad activity increased +${growth}%${industry ? ` in ${industry}` : ''}`
+            description = `Meta Ad Library shows a ${growth}% increase in competitor ad volume${industry ? ` in ${industry}` : ''}${location ? ` (${location})` : ''}${recentCount ? ` — ${recentCount} active ads vs baseline ${baseCount}` : ''}.`
+            action      = `Review competitor positioning and launch a tailored campaign if relevant to your offer.`
           }
 
           // 7-day activity count for this industry

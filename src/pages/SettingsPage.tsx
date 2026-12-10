@@ -24,6 +24,8 @@ const profileSchema = z.object({
   main_offer: z.string().optional().or(z.literal('')),
   selling_point: z.string().optional().or(z.literal('')),
   default_landing_page_url: z.string().optional().or(z.literal('')),
+  advertiser_impressum_url: z.string().optional().or(z.literal('')),
+  advertiser_privacy_url: z.string().optional().or(z.literal('')),
   value_per_lead: z.number().min(1, 'Value must be at least 1 €').optional(),
 })
 type ProfileFormData = z.infer<typeof profileSchema>
@@ -95,13 +97,15 @@ export function SettingsPage() {
       main_offer: profile.main_offer ?? '',
       selling_point: profile.selling_point ?? '',
       default_landing_page_url: profile.default_landing_page_url ?? '',
+      advertiser_impressum_url: profile.advertiser_impressum_url ?? '',
+      advertiser_privacy_url: profile.advertiser_privacy_url ?? '',
       value_per_lead: profile.value_per_lead ?? 80,
     })
   }, [profile, reset])
 
   const updateProfile = useMutation({
     mutationFn: async (data: ProfileFormData) => {
-      const { error } = await supabase.from('profiles').update({
+      const payload: Record<string, unknown> = {
         full_name: data.full_name,
         business_name: data.business_name || null,
         website_url: data.website_url || null,
@@ -110,8 +114,18 @@ export function SettingsPage() {
         main_offer: data.main_offer || null,
         selling_point: data.selling_point || null,
         default_landing_page_url: data.default_landing_page_url || null,
+        advertiser_impressum_url: data.advertiser_impressum_url || null,
+        advertiser_privacy_url: data.advertiser_privacy_url || null,
         value_per_lead: data.value_per_lead ?? 80,
-      }).eq('id', user!.id)
+      }
+      const { error } = await supabase.from('profiles').update(payload).eq('id', user!.id)
+      if (error && (error.message?.includes('advertiser_impressum_url') || error.message?.includes('advertiser_privacy_url'))) {
+        delete payload.advertiser_impressum_url
+        delete payload.advertiser_privacy_url
+        const retry = await supabase.from('profiles').update(payload).eq('id', user!.id)
+        if (retry.error) throw retry.error
+        return
+      }
       if (error) throw error
     },
     onSuccess: () => {
@@ -257,6 +271,23 @@ export function SettingsPage() {
               />
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input
+                label="Impressum URL (for landing pages)"
+                id="advertiser_impressum_url"
+                placeholder="https://your-company.de/impressum"
+                error={errors.advertiser_impressum_url?.message}
+                {...register('advertiser_impressum_url')}
+              />
+              <Input
+                label="Privacy Policy URL (for landing pages)"
+                id="advertiser_privacy_url"
+                placeholder="https://your-company.de/privacy"
+                error={errors.advertiser_privacy_url?.message}
+                {...register('advertiser_privacy_url')}
+              />
+            </div>
+
             <Button type="submit" loading={isSubmitting || updateProfile.isPending}>Save business profile</Button>
           </form>
         </CardContent>
@@ -308,7 +339,7 @@ export function SettingsPage() {
             label="WhatsApp number (international format)"
             id="whatsapp_number"
             type="tel"
-            placeholder="+1 555 000 0000"
+            placeholder="+49 170 0000000"
             value={whatsappNumber}
             onChange={(e) => setWhatsappNumber(e.target.value)}
           />
@@ -332,19 +363,19 @@ export function SettingsPage() {
       <Card>
         <CardHeader>
           <h2 className="text-sm font-semibold text-gray-900">Google Ads Conversion Tracking</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Required to unlock MAXIMIZE_CONVERSIONS Smart Bidding (gets more leads for the same budget)</p>
+          <p className="text-xs text-gray-400 mt-0.5">Optional setup to track landing page form submissions in Google Ads</p>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-            <p className="text-xs font-semibold text-amber-800 mb-1">Why this matters</p>
-            <p className="text-xs text-amber-700">Currently your campaigns use <strong>Maximize Clicks</strong> bidding. Once conversion tracking is set up, DigiPromix will automatically switch to <strong>Maximize Conversions</strong> — Google's AI will optimise for actual leads, not just clicks. This typically reduces cost-per-lead by 30–50%.</p>
+            <p className="text-xs font-semibold text-amber-800 mb-1">Why this helps</p>
+            <p className="text-xs text-amber-700">Campaigns default to <strong>Maximize Clicks</strong> bidding. Configuring a Google Ads conversion action lets Google Ads measure submitted leads directly.</p>
           </div>
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-gray-700">Setup in 3 steps:</p>
+            <p className="text-xs font-semibold text-gray-700">Setup steps:</p>
             {[
-              { step: '1', text: 'Go to Google Ads → Tools → Conversions → + New conversion action → Website' },
-              { step: '2', text: 'Choose "Submit lead form" as the conversion event. Copy the Conversion ID and Label shown.' },
-              { step: '3', text: 'Add the Google tag to your landing page (paste before </head> tag or tell me and I\'ll add it automatically).' },
+              { step: '1', text: 'Go to Google Ads → Tools → Conversions → + New conversion action → Website.' },
+              { step: '2', text: 'Choose "Submit lead form" as the conversion event and note the Conversion ID and Label.' },
+              { step: '3', text: 'Enable Google Ads measurement consent on your campaign landing page or contact support for assistance.' },
             ].map(({ step, text }) => (
               <div key={step} className="flex gap-2.5 text-xs text-gray-600">
                 <span className="w-5 h-5 rounded-full bg-primary text-white flex items-center justify-center text-[10px] font-bold shrink-0">{step}</span>
@@ -360,7 +391,6 @@ export function SettingsPage() {
           >
             Open Google Ads Conversions →
           </a>
-          <p className="text-[10px] text-gray-400">Once set up, share your Conversion ID with us and we'll wire it into your campaigns automatically.</p>
         </CardContent>
       </Card>
 

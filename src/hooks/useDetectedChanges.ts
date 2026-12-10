@@ -28,7 +28,9 @@ export function useDetectedChanges(filters: ChangeFilters = {}) {
 
       const { data, error } = await query
       if (error) throw error
-      return (data ?? []) as DetectedChangeWithCompetitor[]
+      return ((data ?? []) as DetectedChangeWithCompetitor[]).filter(
+        (c) => !(c.change_type === 'content_change' && /~\s*0\s+new lines/i.test(c.description ?? '')),
+      )
     },
     enabled: !!businessId,
   })

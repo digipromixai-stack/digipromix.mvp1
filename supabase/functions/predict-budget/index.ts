@@ -140,8 +140,12 @@ Deno.serve(async (req) => {
     if (budget >= 20)         confidence += 0.10
     confidence = Math.min(0.95, confidence)
 
+    const roundedLeads = totalLeads > 0 && totalLeads < 1
+      ? Math.round(totalLeads * 100) / 100
+      : Math.round(totalLeads * 10) / 10
+
     const prediction = {
-      predicted_leads:  Math.round(totalLeads * 10) / 10,
+      predicted_leads:  roundedLeads,
       predicted_cpc:    Math.round(adjustedCpc * 100) / 100,
       predicted_cpl:    Math.round(cpl * 100) / 100,
       confidence_score: Math.round(confidence * 100) / 100,

@@ -29,6 +29,7 @@ const CHANGE_COLORS: Record<string, string> = {
 const CHANGE_LABELS: Record<string, string> = {
   promotion:       'Promotion',
   price_change:    'Price Change',
+  campaign_launch: 'Campaign launch',
   new_landing_page:'New Landing Page',
   new_blog_post:   'New Blog Post',
   banner_change:   'Banner Change',
@@ -401,7 +402,10 @@ function CampaignsLeadsTab({ days }: { days: number }) {
       {/* Channel distribution */}
       {campaigns.length > 0 && (
         <div className="bg-surface-card rounded-xl border border-border-subtle p-6">
-          <h2 className="text-sm font-semibold text-on-surface mb-4">Campaign Channel Mix</h2>
+          <div className="mb-4">
+            <h2 className="text-sm font-semibold text-on-surface">Campaign Channel Mix</h2>
+            <p className="text-xs text-on-surface-variant">Number and share of campaigns configured per channel</p>
+          </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {['google', 'meta', 'instagram', 'whatsapp'].map(ch => {
               const count = campaigns.filter(c => c.channels?.includes(ch)).length

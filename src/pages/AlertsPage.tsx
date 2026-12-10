@@ -25,7 +25,13 @@ export function AlertsPage() {
         .eq('channel', 'dashboard')
         .order('created_at', { ascending: false })
         .limit(100)
-      return (data ?? []) as AlertWithChange[]
+      const rows = (data ?? []) as AlertWithChange[]
+      // Hide low-signal ~0-line content_change alerts that create noise without actionable updates
+      return rows.filter((a) => {
+        const dc = a.detected_changes
+        if (!dc) return true
+        return !(dc.change_type === 'content_change' && /~\s*0\s+new lines?/i.test(dc.description ?? ''))
+      })
     },
     enabled: !!businessId,
   })

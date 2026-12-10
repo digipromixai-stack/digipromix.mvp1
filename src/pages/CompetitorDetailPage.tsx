@@ -44,7 +44,10 @@ export function CompetitorDetailPage() {
         .eq('user_id', businessId!)
         .order('detected_at', { ascending: false })
         .limit(20)
-      return (data ?? []) as DetectedChangeWithCompetitor[]
+      const rows = (data ?? []) as DetectedChangeWithCompetitor[]
+      return rows.filter(
+        (c) => !(c.change_type === 'content_change' && /~\s*0\s+new lines?/i.test(c.description ?? '')),
+      )
     },
     enabled: !!id && !!businessId,
   })

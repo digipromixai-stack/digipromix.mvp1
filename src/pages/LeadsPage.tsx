@@ -55,7 +55,7 @@ function PriorityTile({ icon: Icon, iconBg, label, value, sublabel, subTone }: {
     <div className="bg-surface-card rounded-2xl border border-border-subtle px-4 py-4 flex items-start justify-between shadow-soft">
       <div>
         <p className="text-xs font-bold text-on-surface-variant uppercase tracking-wide mb-1.5">{label}</p>
-        <p className="text-2xl font-bold text-on-surface">{value} Leads</p>
+        <p className="text-2xl font-bold text-on-surface">{value} {value === 1 ? 'lead' : 'leads'}</p>
         <p className={`text-xs font-semibold mt-1 flex items-center gap-1 ${subTone}`}>{sublabel}</p>
       </div>
       <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
@@ -231,8 +231,8 @@ export function LeadsPage() {
 
       {/* Header */}
       <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-on-surface mb-1">Leads</h1>
-        <p className="text-sm text-on-surface-variant">AI-ranked by conversion potential — highest-intent leads first.</p>
+        <h1 className="text-2xl sm:text-3xl font-bold text-on-surface mb-1">Potential Customers</h1>
+        <p className="text-sm text-on-surface-variant">AI-ranked leads by conversion potential — highest-intent first.</p>
       </div>
 
       {/* Priority tiles */}

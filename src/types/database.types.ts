@@ -27,6 +27,8 @@ export interface Profile {
   selling_point?: string | null
   main_offer?: string | null
   default_landing_page_url?: string | null
+  advertiser_impressum_url?: string | null
+  advertiser_privacy_url?: string | null
   avatar_url: string | null
   plan_type: PlanType
   value_per_lead: number
@@ -243,6 +245,9 @@ export interface Campaign {
   target_age_min?: number | null
   target_age_max?: number | null
   meta_objective?: string | null
+  advertiser_impressum_url?: string | null
+  advertiser_privacy_url?: string | null
+  whatsapp_number?: string | null
   // MVP 2.0 Budget Prediction Engine (predict-budget edge fn)
   predicted_leads: number | null
   predicted_cpc: number | null

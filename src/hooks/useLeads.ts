@@ -53,34 +53,37 @@ export function useLeadTrends() {
       const now = Date.now()
       const weekAgo = new Date(now - 7 * 86400000).toISOString()
       const twoWeeksAgo = new Date(now - 14 * 86400000).toISOString()
-      const { data, error } = await supabase
-        .from('leads')
-        .select('score, created_at, campaign_id')
-        .eq('user_id', businessId!)
-        .gte('created_at', twoWeeksAgo)
+      const [{ data, error }, { count: activeCount }] = await Promise.all([
+        supabase
+          .from('leads')
+          .select('score, created_at, campaign_id')
+          .eq('user_id', businessId!)
+          .gte('created_at', twoWeeksAgo),
+        supabase
+          .from('campaigns')
+          .select('*', { count: 'exact', head: true })
+          .eq('user_id', businessId!)
+          .eq('status', 'active'),
+      ])
       if (error) throw error
       const rows = data ?? []
       const tierOf = (s: number): 'hot' | 'medium' | 'low' => (s >= 70 ? 'hot' : s >= 40 ? 'medium' : 'low')
       const buckets = {
-        hot:    { cur: 0, prev: 0, campaigns: new Set<string>() },
-        medium: { cur: 0, prev: 0, campaigns: new Set<string>() },
-        low:    { cur: 0, prev: 0, campaigns: new Set<string>() },
+        hot:    { cur: 0, prev: 0 },
+        medium: { cur: 0, prev: 0 },
+        low:    { cur: 0, prev: 0 },
       }
       for (const r of rows) {
         const b = buckets[tierOf(r.score ?? 0)]
-        const isCurrent = r.created_at >= weekAgo
-        if (isCurrent) {
-          b.cur++
-          if (r.campaign_id) b.campaigns.add(r.campaign_id)
-        } else {
-          b.prev++
-        }
+        if (r.created_at >= weekAgo) b.cur++
+        else b.prev++
       }
       const pctChange = (cur: number, prev: number) => (prev === 0 ? (cur > 0 ? 100 : 0) : Math.round(((cur - prev) / prev) * 100))
+      const liveCampaigns = activeCount ?? 0
       return {
-        hot:    { changePct: pctChange(buckets.hot.cur, buckets.hot.prev),    activeCampaigns: buckets.hot.campaigns.size },
-        medium: { changePct: pctChange(buckets.medium.cur, buckets.medium.prev), activeCampaigns: buckets.medium.campaigns.size },
-        low:    { changePct: pctChange(buckets.low.cur, buckets.low.prev),    activeCampaigns: buckets.low.campaigns.size },
+        hot:    { changePct: pctChange(buckets.hot.cur, buckets.hot.prev),       activeCampaigns: liveCampaigns },
+        medium: { changePct: pctChange(buckets.medium.cur, buckets.medium.prev), activeCampaigns: liveCampaigns },
+        low:    { changePct: pctChange(buckets.low.cur, buckets.low.prev),       activeCampaigns: liveCampaigns },
       }
     },
     enabled: !!businessId,

@@ -9,7 +9,7 @@ import {
   CheckCircle, TrendingUp, Compass, ShieldCheck,
 } from 'lucide-react'
 import type { Opportunity } from '../types/database.types'
-import { useValuePerLead } from '../hooks/useProfile'
+import { useValuePerLead, useProfile } from '../hooks/useProfile'
 import { formatLeadsRange } from '../lib/economics'
 import { SourceTag, InfoTooltip, confidenceLevel, confidenceTone, type DataSource } from '../components/ui/MetricMeta'
 
@@ -54,10 +54,14 @@ function KpiTile({ label, value, icon: Icon, tone = 'default', source, info }: {
 // Turns raw signal_sources/metadata into plain-language reasons a customer
 // can read: "Promotion detected", "Search demand increased", etc.
 
-// recommended_action is a snake_case enum (e.g. 'launch_campaign') — never show it raw to customers.
+// recommended_action can be a snake_case enum (e.g. 'launch_campaign') or a full sentence.
 // eslint-disable-next-line react-refresh/only-export-components
 export function humanizeAction(action: string): string {
-  return action.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  if (/^[a-z0-9_]+$/i.test(action.trim()) && action.includes('_')) {
+    const words = action.replace(/_/g, ' ').trim().toLowerCase()
+    return words.charAt(0).toUpperCase() + words.slice(1)
+  }
+  return action
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
@@ -136,6 +140,7 @@ export function DashboardPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const valuePerLead = useValuePerLead()
+  const { data: profile } = useProfile()
 
   const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ['dashboard_stats_v2', businessId],
@@ -205,7 +210,11 @@ export function DashboardPage() {
 
   const hasData = (stats?.competitors ?? 0) > 0
   const hour = new Date().getHours()
-  const firstName = user?.user_metadata?.full_name?.split(' ')[0] ?? user?.email?.split('@')[0] ?? 'there'
+  const firstName =
+    profile?.full_name?.trim().split(' ')[0] ||
+    user?.user_metadata?.full_name?.split(' ')[0] ||
+    user?.email?.split('@')[0] ||
+    'there'
   const greeting = (hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening') + ', ' + firstName
 
   const openOpps   = stats?.openOpps ?? 0

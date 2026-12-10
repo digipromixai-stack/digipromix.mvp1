@@ -287,6 +287,20 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ skipped: true, reason: 'no_meaningful_line_diff' })
   }
 
+  // 24-hour deduplication: avoid storing the exact same change on the same page repeatedly
+  const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+  const { data: dupChange } = await supabaseAdmin
+    .from('detected_changes')
+    .select('id')
+    .eq('monitored_page_id', monitored_page_id)
+    .eq('change_type', classification.change_type)
+    .eq('description', classification.description)
+    .gte('detected_at', oneDayAgo)
+    .limit(1)
+  if (dupChange && dupChange.length > 0) {
+    return jsonResponse({ skipped: true, reason: 'duplicate_24h' })
+  }
+
   // Generate diff — store to Storage only when both snapshots have HTML available
   const diff     = bestDiff(beforeLines, afterLines)
   const diffText = formatDiffAsText(diff)

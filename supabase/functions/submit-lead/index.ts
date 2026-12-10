@@ -12,6 +12,7 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { sendGmailEmail } from '../_shared/gmail.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -245,13 +246,49 @@ Deno.serve(async (req) => {
       .rpc('increment_campaign_leads_count', { campaign_id_param: campaign.id })
     if (incErr) console.error('leads_count increment failed (non-fatal):', incErr.message)
 
-    // Send WhatsApp alert (best-effort, fail-soft)
+    // Send Email + WhatsApp alerts (best-effort, fail-soft)
     try {
       const { data: prefs } = await admin
         .from('alert_preferences')
-        .select('whatsapp_number, whatsapp_alerts')
+        .select('email_alerts, whatsapp_number, whatsapp_alerts')
         .eq('user_id', campaign.user_id)
-        .single()
+        .maybeSingle()
+
+      // Email alert via Gmail API (when email_alerts is enabled or no prefs row exists yet)
+      if (prefs?.email_alerts !== false) {
+        try {
+          const { data: userRes } = await admin.auth.admin.getUserById(campaign.user_id)
+          const ownerEmail = userRes?.user?.email
+          if (ownerEmail) {
+            const appUrl = Deno.env.get('APP_URL') ?? 'https://www.digipromix.com'
+            const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            const safeCampaign = esc(String(campaign.campaign_name ?? 'Campaign'))
+            const detailRows = [
+              name ? `<p style="margin:4px 0;"><strong>Name:</strong> ${esc(String(name))}</p>` : '',
+              email ? `<p style="margin:4px 0;"><strong>Email:</strong> ${esc(String(email))}</p>` : '',
+              phone ? `<p style="margin:4px 0;"><strong>Phone:</strong> ${esc(String(phone))}</p>` : '',
+              message ? `<p style="margin:4px 0;"><strong>Message:</strong> ${esc(String(message))}</p>` : '',
+            ].filter(Boolean).join('')
+
+            await sendGmailEmail({
+              to: ownerEmail,
+              subject: `New Lead (${score}% intent) — ${campaign.campaign_name}`,
+              html: `<!DOCTYPE html><html><body style="font-family:Inter,Arial,sans-serif;background:#f9fafb;padding:20px;"><div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;"><div style="background:#3525cd;color:#fff;padding:20px;"><h1 style="margin:0;font-size:18px;">New Lead Received</h1><p style="margin:4px 0 0;font-size:13px;opacity:0.85;">Campaign: ${safeCampaign} · Intent score: ${score}% (${score_type})</p></div><div style="padding:20px;color:#111827;font-size:14px;">${detailRows}<p style="margin-top:16px;"><a href="${appUrl}/leads" style="display:inline-block;background:#3525cd;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;">View Lead in DigiPromix</a></p></div></div></body></html>`,
+              text: [
+                `New Lead Received (${score}% · ${score_type})`,
+                `Campaign: ${campaign.campaign_name}`,
+                name ? `Name: ${name}` : null,
+                email ? `Email: ${email}` : null,
+                phone ? `Phone: ${phone}` : null,
+                message ? `Message: ${message}` : null,
+                `View: ${appUrl}/leads`,
+              ].filter(Boolean).join('\n'),
+            })
+          }
+        } catch (emailErr) {
+          console.error('Lead email alert failed (non-critical):', emailErr)
+        }
+      }
 
       if (prefs?.whatsapp_alerts && prefs.whatsapp_number) {
         const accountSid = Deno.env.get('TWILIO_ACCOUNT_SID')
@@ -274,10 +311,12 @@ Deno.serve(async (req) => {
 
           const wa = await sendWhatsApp(accountSid, authToken, fromNum, toNum, msgBody)
           if (wa.error_code) console.error('Twilio error:', wa.error_code, wa.message)
+        } else {
+          console.warn('WhatsApp alert skipped: TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN not configured')
         }
       }
     } catch (waErr) {
-      console.error('WhatsApp alert failed (non-critical):', waErr)
+      console.error('Lead alerts failed (non-critical):', waErr)
     }
 
     return json({ success: true, lead_id: lead.id, score })

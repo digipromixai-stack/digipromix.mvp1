@@ -296,9 +296,9 @@ export function MarketingPage() {
 
             <div className="grid grid-cols-2 gap-4">
               {[
-                { value: '< 5 min', label: 'Response time to competitor move', color: 'text-primary' },
-                { value: '10×', label: 'Faster campaign creation vs manual', color: 'text-indigo-600' },
-                { value: '2 clicks', label: 'From competitor change to live ad', color: 'text-violet-600' },
+                { value: 'Real-time', label: 'Competitor page monitoring', color: 'text-primary' },
+                { value: 'AI-assisted', label: 'Ad copy & landing page drafts', color: 'text-indigo-600' },
+                { value: 'Paused first', label: 'Review before any ad spend goes live', color: 'text-violet-600' },
                 { value: '24/7', label: 'Continuous market intelligence', color: 'text-emerald-600' },
               ].map(s => (
                 <div key={s.label} className="bg-white rounded-2xl border border-border-subtle p-6 shadow-soft text-center">

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Search, CheckCircle2, AlertTriangle, Loader2, ExternalLink, Unlink } from 'lucide-react'
+import { Search, CheckCircle2, AlertTriangle, Loader2, Unlink } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { invokeFunction } from '../../lib/supabase'
@@ -136,9 +136,7 @@ export function GoogleAdsIntegration() {
               <div className="flex items-start gap-2 p-3 bg-yellow-50 border border-yellow-100 rounded-lg text-xs text-yellow-700">
                 <AlertTriangle size={13} className="shrink-0 mt-0.5" />
                 <span>
-                  <strong>Setup required:</strong> Add <code className="font-mono">VITE_GOOGLE_ADS_CLIENT_ID</code> to your{' '}
-                  <a href="https://vercel.com/dashboard" target="_blank" rel="noreferrer" className="underline font-semibold">Vercel Environment Variables</a>
-                  {' '}then redeploy. <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer" className="underline">Create an OAuth Client</a> in Google Cloud Console to get your Client ID. Also add <code className="font-mono">https://www.digipromix.com/auth/google-ads/callback</code> as an Authorized Redirect URI.
+                  Google Ads self-connect is currently unavailable in this environment. Use DigiPromix managed launch or contact support to link your Google Ads account.
                 </span>
               </div>
             )}
@@ -147,16 +145,6 @@ export function GoogleAdsIntegration() {
               <Search size={14} className="mr-2" />
               Connect Google Ads
             </Button>
-
-            <a
-              href="https://console.cloud.google.com/apis/credentials"
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1 text-xs text-blue-500 hover:underline"
-            >
-              <ExternalLink size={11} />
-              Create an OAuth Client in Google Cloud Console
-            </a>
           </>
         )}
       </CardContent>

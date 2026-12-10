@@ -342,6 +342,13 @@ Return ONLY a valid JSON object (no markdown, no extra text) with these exact fi
       return jsonResponse({ error: 'AI returned invalid JSON', detail: rawText.slice(0, 300) }, 500)
     }
 
+    function clampText(val: unknown, maxLen: number): string {
+      const s = typeof val === 'string' ? val.trim() : String(val ?? '').trim()
+      if (s.length <= maxLen) return s
+      const cut = s.slice(0, maxLen)
+      const lastSpace = cut.lastIndexOf(' ')
+      return (lastSpace > Math.floor(maxLen * 0.6) ? cut.slice(0, lastSpace) : cut).trim()
+    }
     function makeSlugBase(name: string): string {
       return name.toLowerCase()
         .replace(/[^a-z0-9\s-]/g, '').trim()
@@ -361,8 +368,8 @@ Return ONLY a valid JSON object (no markdown, no extra text) with these exact fi
       competitor_event:   change?.title ?? (campaignTopic || null),
       industry:           ownIndustry || competitor?.industry || null,
       campaign_name:      generated.campaign_name,
-      headline:           generated.headline,
-      ad_copy:            generated.ad_copy,
+      headline:           clampText(generated.headline, 30),
+      ad_copy:            clampText(generated.ad_copy, 90),
       social_copy:        generated.social_copy        ?? null,
       offer:              generated.offer              ?? null,
       keywords:           generated.keywords           ?? [],
