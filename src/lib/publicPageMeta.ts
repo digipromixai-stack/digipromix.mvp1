@@ -41,6 +41,22 @@ export const PUBLIC_PAGES: PublicPageMeta[] = [
     canonical: `${SITE_ORIGIN}/terms`,
   },
   {
+    path: '/dpa',
+    outFile: 'dpa.html',
+    title: 'Data Processing Agreement (Art. 28 GDPR) — DigiPromix AI',
+    description:
+      'Data Processing Agreement (Art. 28 GDPR) between DigiPromix AI customers and Glyco IT UG (haftungsbeschränkt), including technical measures and sub-processors.',
+    canonical: `${SITE_ORIGIN}/dpa`,
+  },
+  {
+    path: '/docs/data-export',
+    outFile: 'docs/data-export.html',
+    title: 'Workspace Data Export Formats — DigiPromix AI',
+    description:
+      'EU Data Act structured CSV and JSON export format specification for DigiPromix AI workspaces.',
+    canonical: `${SITE_ORIGIN}/docs/data-export`,
+  },
+  {
     path: '/impressum',
     outFile: 'impressum.html',
     title: 'Impressum — DigiPromix AI',

@@ -10,6 +10,10 @@
     { "source": "/data-deletion/", "destination": "/data-deletion.html" },
     { "source": "/terms",          "destination": "/terms.html"         },
     { "source": "/terms/",         "destination": "/terms.html"         },
+    { "source": "/dpa",            "destination": "/dpa.html"           },
+    { "source": "/dpa/",           "destination": "/dpa.html"           },
+    { "source": "/docs/data-export",  "destination": "/docs/data-export.html" },
+    { "source": "/docs/data-export/", "destination": "/docs/data-export.html" },
     { "source": "/impressum",      "destination": "/impressum.html"     },
     { "source": "/impressum/",     "destination": "/impressum.html"     },
     { "source": "/(.*)",           "destination": "/index.html"         }

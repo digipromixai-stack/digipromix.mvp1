@@ -580,6 +580,7 @@ export function PrivacyPage() {
             <Link to="/privacy" className="hover:text-gray-700">Privacy</Link>
             <Link to="/data-deletion" className="hover:text-gray-700">Data Deletion</Link>
             <Link to="/terms" className="hover:text-gray-700">Terms</Link>
+            <Link to="/dpa" className="hover:text-gray-700">DPA</Link>
             <Link to="/impressum" className="hover:text-gray-700">Impressum</Link>
             <Link to="/docs" className="hover:text-gray-700">Docs</Link>
             <button type="button" onClick={openCookieSettings} className="hover:text-gray-700">Cookie Settings</button>

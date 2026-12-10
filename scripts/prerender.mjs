@@ -83,6 +83,7 @@ async function main() {
     const bodyHtml = renderRoute(page.path)
     const fullHtml = applyPageMeta(templateHtml, page, bodyHtml)
     const outPath = path.join(distDir, page.outFile)
+    await fs.mkdir(path.dirname(outPath), { recursive: true })
     await fs.writeFile(outPath, fullHtml, 'utf8')
     console.log(`Pre-rendered ${page.path} -> dist/${page.outFile}`)
   }

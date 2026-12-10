@@ -6,13 +6,15 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { supabase } from '../lib/supabase'
+import { supabase, invokeFunction } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../components/ui/Toast'
 import { Card, CardHeader, CardContent } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
 import { Button } from '../components/ui/Button'
 import { PageSpinner } from '../components/ui/Spinner'
+import { Link } from 'react-router-dom'
+import { Download, ExternalLink } from 'lucide-react'
 import type { Profile, AlertPreferences, ChangeType } from '../types/database.types'
 
 const profileSchema = z.object({
@@ -41,9 +43,30 @@ const ALERT_TYPES: { value: ChangeType; label: string }[] = [
 
 export function SettingsPage() {
   useLiveIntegrationCheck()
-  const { user, businessId } = useAuth()
+  const { user, businessId, role } = useAuth()
   const { toast } = useToast()
   const qc = useQueryClient()
+  const isOwner = role === 'owner' && (!businessId || businessId === user?.id)
+  const [exportResult, setExportResult] = useState<{ download_url: string; expires_at: string } | null>(null)
+  const [exporting, setExporting] = useState(false)
+
+  const handleExportAllData = async () => {
+    setExporting(true)
+    try {
+      const { data, error } = await invokeFunction<{
+        download_url: string
+        expires_at: string
+      }>('export-workspace-data', {})
+      if (error) throw error
+      if (!data?.download_url) throw new Error('Export failed to return a download link')
+      setExportResult(data)
+      toast('Workspace export ready — link valid for 24 hours', 'success')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Export failed', 'error')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const { data: profile, isLoading } = useQuery({
     queryKey: ['profile', user?.id],
@@ -427,6 +450,45 @@ export function SettingsPage() {
           </Button>
         </CardContent>
       </Card>
+
+      {isOwner && (
+        <Card id="data-privacy">
+          <CardHeader>
+            <h2 className="text-sm font-semibold text-gray-900">Data &amp; privacy</h2>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Download a full machine-readable copy (CSV &amp; JSON) of your workspace data
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-xs text-gray-600 leading-relaxed">
+              The file includes leads (personal data). The download link is valid for 24 hours. Exports exclude
+              connected platform tokens, passwords, and internal keys, and expire from storage after 7 days (up to
+              1 export per hour). See our{' '}
+              <Link to="/docs/data-export" className="text-primary hover:underline font-medium">
+                export format documentation
+              </Link>
+              .
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={() => void handleExportAllData()} loading={exporting}>
+                <Download size={14} className="mr-1.5" />
+                Export all data
+              </Button>
+              {exportResult && (
+                <a
+                  href={exportResult.download_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+                >
+                  <ExternalLink size={12} />
+                  Download ZIP (expires {new Date(exportResult.expires_at).toLocaleString()})
+                </a>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

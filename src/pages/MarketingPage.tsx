@@ -510,6 +510,7 @@ export function MarketingPage() {
               <Link to="/privacy" className="hover:text-on-surface-variant transition-colors">Privacy Policy</Link>
               <Link to="/data-deletion" className="hover:text-on-surface-variant transition-colors">Data Deletion</Link>
               <Link to="/terms" className="hover:text-on-surface-variant transition-colors">Terms of Service</Link>
+              <Link to="/dpa" className="hover:text-on-surface-variant transition-colors">DPA</Link>
               <Link to="/impressum" className="hover:text-on-surface-variant transition-colors">Impressum</Link>
               <button type="button" onClick={openCookieSettings} className="hover:text-on-surface-variant transition-colors">Cookie Settings</button>
               <Link to="/login" className="hover:text-on-surface-variant transition-colors">Sign in</Link>

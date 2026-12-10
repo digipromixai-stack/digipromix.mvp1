@@ -226,16 +226,11 @@ export function TermsPage() {
             <p>
               <strong>8.1</strong> You can publish landing pages through DigiPromix and collect enquiries from
               visitors. For the personal data of these visitors (leads), you are the controller under the GDPR,
-              and we process the data on your behalf. The applicable Data Processing Agreement under Article 28
-              GDPR (available on request at{' '}
-              <a href="mailto:info@glycoit.com" className="text-blue-600 hover:underline font-medium">
-                info@glycoit.com
-              </a>
-              ; see also our{' '}
-              <Link to="/privacy" className="text-blue-600 hover:underline">
-                Privacy Policy
-              </Link>
-              ) applies and forms part of the contract.
+              and we process the data on your behalf. The Data Processing Agreement at{' '}
+              <Link to="/dpa" className="text-blue-600 hover:underline">
+                www.digipromix.com/dpa
+              </Link>{' '}
+              applies and forms part of the contract.
             </p>
             <p className="mt-2">
               <strong>8.2</strong> You are responsible for providing your own legal notice (Impressum) and
@@ -296,8 +291,8 @@ export function TermsPage() {
               app when you order. All prices are net, plus statutory VAT.
             </p>
             <p className="mt-2">
-              <strong>10.2</strong> Unless agreed otherwise, fees are payable in advance for each billing period
-              (monthly or annually, as selected). Invoices are sent electronically.
+              <strong>10.2</strong> Unless agreed otherwise, fees are payable in advance for each monthly billing
+              period. Invoices are sent electronically.
             </p>
             <p className="mt-2">
               <strong>10.3</strong> If you are in default of payment, we may suspend access to the Service until
@@ -496,12 +491,11 @@ export function TermsPage() {
             </p>
             <p className="mt-2">
               <strong>18.2</strong> Where we process personal data on your behalf, in particular leads collected
-              through your landing pages, the applicable Data Processing Agreement under Art. 28 GDPR (available
-              on request at{' '}
-              <a href="mailto:info@glycoit.com" className="text-blue-600 hover:underline font-medium">
-                info@glycoit.com
-              </a>
-              ) applies.
+              through your landing pages, the Data Processing Agreement under Art. 28 GDPR at{' '}
+              <Link to="/dpa" className="text-blue-600 hover:underline">
+                www.digipromix.com/dpa
+              </Link>{' '}
+              applies.
             </p>
           </section>
 
@@ -565,6 +559,9 @@ export function TermsPage() {
           <Link to="/privacy" className="text-sm text-blue-600 hover:underline">
             View Privacy Policy →
           </Link>
+          <Link to="/dpa" className="text-sm text-blue-600 hover:underline">
+            View Data Processing Agreement →
+          </Link>
           <Link to="/data-deletion" className="text-sm text-blue-600 hover:underline">
             Data Deletion Instructions →
           </Link>
@@ -581,6 +578,7 @@ export function TermsPage() {
             <Link to="/privacy" className="hover:text-gray-700">Privacy</Link>
             <Link to="/data-deletion" className="hover:text-gray-700">Data Deletion</Link>
             <Link to="/terms" className="hover:text-gray-700">Terms</Link>
+            <Link to="/dpa" className="hover:text-gray-700">DPA</Link>
             <Link to="/impressum" className="hover:text-gray-700">Impressum</Link>
             <Link to="/docs" className="hover:text-gray-700">Docs</Link>
             <button type="button" onClick={openCookieSettings} className="hover:text-gray-700">Cookie Settings</button>

@@ -38,6 +38,8 @@ import { PrivacyPage } from './pages/PrivacyPage'
 import { DataDeletionPage } from './pages/DataDeletionPage'
 import { ImpressumPage } from './pages/ImpressumPage'
 import { TermsPage } from './pages/TermsPage'
+import { DpaPage } from './pages/DpaPage'
+import { DataExportDocsPage } from './pages/DataExportDocsPage'
 import { CookieConsent } from './components/ui/CookieConsent'
 import { DEFAULT_PAGE_META, PUBLIC_PAGES } from './lib/publicPageMeta'
 
@@ -145,6 +147,8 @@ function AppRoutes() {
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/data-deletion" element={<DataDeletionPage />} />
       <Route path="/terms" element={<TermsPage />} />
+      <Route path="/dpa" element={<DpaPage />} />
+      <Route path="/docs/data-export" element={<DataExportDocsPage />} />
       <Route path="/impressum" element={<ImpressumPage />} />
 
       {/* Auth routes */}

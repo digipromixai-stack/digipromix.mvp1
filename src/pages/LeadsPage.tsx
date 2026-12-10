@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Users, Mail, Phone, MessageSquare, Trash2, Flame, Zap, Layers,
-  Sparkles, PhoneCall, PieChart, TrendingUp, ArrowRight,
+  Sparkles, PhoneCall, PieChart, TrendingUp, ArrowRight, Download,
 } from 'lucide-react'
 import { Spinner } from '../components/ui/Spinner'
 import { EmptyState } from '../components/ui/EmptyState'
@@ -226,13 +226,59 @@ export function LeadsPage() {
     return signalFilter === 'recommended' ? sorted.filter(l => tierOf(l.score) === 'hot' || l.recommended_action) : sorted
   }, [leads, signalFilter])
 
+  const exportLeadsCsv = () => {
+    const headers = ['id', 'name', 'email', 'phone', 'message', 'status', 'score', 'campaign_name', 'source', 'utm_source', 'utm_medium', 'utm_campaign', 'created_at']
+    const esc = (v: unknown) => {
+      const s = v == null ? '' : String(v)
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    }
+    const lines = [
+      headers.join(','),
+      ...visibleLeads.map((l) => [
+        l.id,
+        l.name ?? '',
+        l.email ?? '',
+        l.phone ?? '',
+        l.message ?? '',
+        l.status,
+        l.score ?? '',
+        l.campaigns?.campaign_name ?? '',
+        l.source ?? '',
+        l.utm_source ?? '',
+        l.utm_medium ?? '',
+        l.utm_campaign ?? '',
+        l.created_at,
+      ].map(esc).join(',')),
+    ]
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `digipromix-leads-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
 
       {/* Header */}
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-on-surface mb-1">Potential Customers</h1>
-        <p className="text-sm text-on-surface-variant">AI-ranked leads by conversion potential — highest-intent first.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface mb-1">Potential Customers</h1>
+          <p className="text-sm text-on-surface-variant">AI-ranked leads by conversion potential — highest-intent first.</p>
+        </div>
+        {visibleLeads.length > 0 && (
+          <button
+            type="button"
+            onClick={exportLeadsCsv}
+            className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl border border-border-subtle bg-surface-card text-on-surface hover:bg-surface-container-low transition-colors shrink-0"
+          >
+            <Download size={13} /> Export CSV
+          </button>
+        )}
       </div>
 
       {/* Priority tiles */}
