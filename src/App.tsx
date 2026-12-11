@@ -143,6 +143,7 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={session ? <Navigate to="/opportunities" replace /> : <MarketingPage />} />
+      <Route path="/pricing" element={<MarketingPage />} />
       <Route path="/docs" element={<DocsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/data-deletion" element={<DataDeletionPage />} />

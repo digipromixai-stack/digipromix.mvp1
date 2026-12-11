@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { openCookieSettings } from '../components/ui/CookieConsent'
 import {
   Zap, ArrowRight, CheckCircle2, Shield, ChevronRight,
@@ -12,6 +13,7 @@ const NAV_LINKS = [
   { label: 'How It Works', href: '#how-it-works' },
   { label: 'Industries', href: '#industries' },
   { label: 'Features', href: '#features' },
+  { label: 'Pricing', href: '#pricing' },
   { label: 'Docs', href: '/docs' },
 ]
 
@@ -106,9 +108,68 @@ const FEATURES = [
   { icon: MousePointerClick, label: 'Multi-Channel Campaign Launching' },
 ]
 
+const PRICING = [
+  {
+    name: 'Starter',
+    price: '0 €',
+    period: '/month',
+    desc: 'Free during pilot — monitor competitors and launch paused-first campaigns.',
+    features: [
+      'Competitor website monitoring',
+      'AI campaign & landing page generator',
+      'New ads always start PAUSED',
+      'Lead capture forms & email alerts',
+      'GDPR workspace data export (CSV/JSON)',
+    ],
+    cta: 'Start free',
+    ctaTo: '/register',
+    highlight: false,
+  },
+  {
+    name: 'Growth Pilot',
+    price: '0 €',
+    period: '/month',
+    desc: 'Full platform access included free during our current pilot programme.',
+    features: [
+      'Google Ads & Meta Ads integration',
+      'Use existing Page posts & Insights sync',
+      'Multi-page competitor & signal tracking',
+      'Analytics & lead scoring dashboard',
+      'Team members & Art. 28 GDPR DPA',
+    ],
+    cta: 'Get started free',
+    ctaTo: '/register',
+    highlight: true,
+  },
+  {
+    name: 'Agency',
+    price: 'Free in pilot',
+    period: '· Custom later',
+    desc: 'For agencies managing client campaigns and custom advertiser legal links.',
+    features: [
+      'Client workspace management',
+      'Custom Impressum & Privacy links per client',
+      'Dedicated team roles (Owner / Admin / Member)',
+      'Direct EU Data Act switching & export support',
+      'Onboarding support via info@glycoit.com',
+    ],
+    cta: 'Contact us',
+    ctaHref: 'mailto:info@glycoit.com?subject=DigiPromix%20Agency%20Pilot',
+    highlight: false,
+  },
+]
+
 const TAGLINE = 'Detect competitor moves. Launch AI-powered campaigns. Capture more leads.'
 
 export function MarketingPage() {
+  const { pathname, hash } = useLocation()
+
+  useEffect(() => {
+    if (pathname === '/pricing' || hash === '#pricing') {
+      document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [pathname, hash])
+
   return (
     <div className="min-h-screen bg-white font-sans">
 
@@ -454,6 +515,78 @@ export function MarketingPage() {
         </div>
       </section>
 
+      {/* ── Pricing (Free Pilot) ─────────────────────────────────────── */}
+      <section id="pricing" className="py-24 px-4 sm:px-6 bg-white">
+        <div className="max-w-5xl mx-auto">
+          <div className="text-center mb-16">
+            <p className="text-sm font-semibold text-primary uppercase tracking-widest mb-3">Pricing</p>
+            <h2 className="text-3xl sm:text-4xl font-bold text-on-surface tracking-tight">
+              Free During Our Pilot Programme
+            </h2>
+            <p className="mt-4 text-on-surface-variant max-w-xl mx-auto">
+              Currently €0/month with no SaaS fee or credit card required. Ad spend is paid directly to Meta or Google Ads.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
+            {PRICING.map(p => (
+              <div
+                key={p.name}
+                className={`rounded-2xl border p-6 transition-shadow ${
+                  p.highlight
+                    ? 'border-primary/30 bg-gradient-to-b from-indigo-tint to-white shadow-soft-lg ring-1 ring-primary/20 relative'
+                    : 'border-border-subtle bg-white shadow-soft hover:shadow-soft-md'
+                }`}
+              >
+                {p.highlight && (
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-brand text-white text-xs font-bold px-3 py-1 rounded-full">
+                    Included free in pilot
+                  </div>
+                )}
+                <p className="font-bold text-on-surface text-lg">{p.name}</p>
+                <p className="text-xs text-on-surface-variant mt-1 mb-5">{p.desc}</p>
+                <div className="flex items-baseline gap-1 mb-6">
+                  <span className="text-3xl font-bold text-on-surface">{p.price}</span>
+                  <span className="text-on-surface-variant text-sm">{p.period}</span>
+                </div>
+                <ul className="space-y-2.5 mb-7">
+                  {p.features.map(f => (
+                    <li key={f} className="flex items-center gap-2 text-sm text-on-surface-variant">
+                      <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
+                      {f}
+                    </li>
+                  ))}
+                </ul>
+                {p.ctaHref ? (
+                  <a
+                    href={p.ctaHref}
+                    className="block text-center text-sm font-semibold py-2.5 rounded-xl transition-all bg-white border border-border-subtle text-on-surface hover:bg-surface-container-low"
+                  >
+                    {p.cta}
+                  </a>
+                ) : (
+                  <Link
+                    to={p.ctaTo!}
+                    className={`block text-center text-sm font-semibold py-2.5 rounded-xl transition-all ${
+                      p.highlight
+                        ? 'bg-gradient-brand text-white hover:brightness-105 shadow-soft'
+                        : 'bg-white border border-border-subtle text-on-surface hover:bg-surface-container-low'
+                    }`}
+                  >
+                    {p.cta}
+                  </Link>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <p className="mt-8 text-center text-xs text-on-surface-variant">
+            No SaaS subscription fees are charged during the pilot. Optional paid plans, if introduced later, are always communicated in advance per § 10 of our{' '}
+            <Link to="/terms" className="text-primary hover:underline font-medium">Terms of Service</Link>.
+          </p>
+        </div>
+      </section>
+
       {/* ── CTA Banner ───────────────────────────────────────────────── */}
       <section className="py-24 px-4 sm:px-6">
         <div className="max-w-4xl mx-auto">
@@ -506,6 +639,7 @@ export function MarketingPage() {
               <a href="#how-it-works" className="hover:text-on-surface-variant transition-colors">How It Works</a>
               <a href="#industries" className="hover:text-on-surface-variant transition-colors">Industries</a>
               <a href="#features" className="hover:text-on-surface-variant transition-colors">Features</a>
+              <a href="#pricing" className="hover:text-on-surface-variant transition-colors">Pricing</a>
               <Link to="/docs" className="hover:text-on-surface-variant transition-colors">Docs</Link>
               <Link to="/privacy" className="hover:text-on-surface-variant transition-colors">Privacy Policy</Link>
               <Link to="/data-deletion" className="hover:text-on-surface-variant transition-colors">Data Deletion</Link>

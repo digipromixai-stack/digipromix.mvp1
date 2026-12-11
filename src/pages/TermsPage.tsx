@@ -287,8 +287,11 @@ export function TermsPage() {
           <section>
             <h2 className="text-xl font-bold text-gray-900 mt-8 mb-3">10. Fees and payment</h2>
             <p>
-              <strong>10.1</strong> The fees depend on the plan you choose and are shown on our website or in the
-              app when you order. All prices are net, plus statutory VAT.
+              <strong>10.1</strong> The fees depend on the plan you choose and are shown on our pricing page at{' '}
+              <Link to="/pricing" className="text-blue-600 hover:underline">
+                www.digipromix.com/pricing
+              </Link>{' '}
+              and in the app when you order. All prices are net, plus statutory VAT.
             </p>
             <p className="mt-2">
               <strong>10.2</strong> Unless agreed otherwise, fees are payable in advance for each monthly billing
