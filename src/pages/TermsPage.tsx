@@ -89,19 +89,20 @@ export function TermsPage() {
           </section>
 
           <section>
-            <h2 className="text-xl font-bold text-gray-900 mt-8 mb-3">3. Free trial and pilot programme</h2>
+            <h2 className="text-xl font-bold text-gray-900 mt-8 mb-3">3. Pilot programme</h2>
             <p>
-              <strong>3.1</strong> We may offer a free trial (currently 14 days) or participation in a pilot
-              programme. During a trial, the Service is provided free of charge for testing and evaluation.
+              <strong>3.1</strong> We currently offer DigiPromix free of charge as part of a pilot programme. We
+              will announce the end of the pilot, and any paid plans, at least six weeks in advance in text
+              form.
             </p>
             <p className="mt-2">
-              <strong>3.2</strong> A trial ends automatically. It becomes a paid subscription only if you actively
-              choose a paid plan. Advertising costs you incur on third-party platforms during a trial (§ 5.4)
-              are always your own.
+              <strong>3.2</strong> When the pilot ends, your account does not become a paid subscription
+              automatically. It continues only if you actively choose a paid plan. Advertising costs you incur
+              on third-party platforms (§ 5.4) are always your own.
             </p>
             <p className="mt-2">
-              <strong>3.3</strong> If you don&apos;t choose a paid plan, we delete the data in your trial account
-              30 days after the trial ends. You can export your data before then (§ 12).
+              <strong>3.3</strong> If you don&apos;t choose a paid plan, we delete the data in your account 30
+              days after the pilot ends. You can export your data before then (§ 12).
             </p>
           </section>
 

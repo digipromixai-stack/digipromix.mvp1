@@ -110,47 +110,32 @@ const FEATURES = [
 
 const PRICING = [
   {
-    name: 'Starter',
+    name: 'Pilot',
     price: '0 €',
     period: '/month',
-    desc: 'Free during pilot — monitor competitors and launch paused-first campaigns.',
+    desc: 'Full access to DigiPromix AI during our current pilot programme.',
     features: [
-      'Competitor website monitoring',
-      'AI campaign & landing page generator',
-      'New ads always start PAUSED',
-      'Lead capture forms & email alerts',
-      'GDPR workspace data export (CSV/JSON)',
+      'Competitor website & change monitoring',
+      'AI campaign, social & landing page generator',
+      'Meta Ads & Google Ads campaign launching',
+      'Use existing Facebook Page posts & Insights sync',
+      'Lead capture forms, scoring & email alerts',
+      'Team members with Owner, Admin & Member roles',
     ],
     cta: 'Start free',
-    ctaTo: '/register',
-    highlight: false,
-  },
-  {
-    name: 'Growth Pilot',
-    price: '0 €',
-    period: '/month',
-    desc: 'Full platform access included free during our current pilot programme.',
-    features: [
-      'Google Ads & Meta Ads integration',
-      'Use existing Page posts & Insights sync',
-      'Multi-page competitor & signal tracking',
-      'Analytics & lead scoring dashboard',
-      'Team members & Art. 28 GDPR DPA',
-    ],
-    cta: 'Get started free',
     ctaTo: '/register',
     highlight: true,
   },
   {
     name: 'Agency',
-    price: 'Free in pilot',
-    period: '· Custom later',
-    desc: 'For agencies managing client campaigns and custom advertiser legal links.',
+    price: '0 €',
+    period: '/month',
+    desc: 'For agencies and teams managing client campaigns and legal links.',
     features: [
-      'Client workspace management',
-      'Custom Impressum & Privacy links per client',
-      'Dedicated team roles (Owner / Admin / Member)',
-      'Direct EU Data Act switching & export support',
+      'Everything included in Pilot',
+      'Client records & campaign grouping',
+      'Custom Impressum & privacy links per business',
+      'Role-based team access (Owner / Admin / Member)',
       'Onboarding support via info@glycoit.com',
     ],
     cta: 'Contact us',
@@ -176,8 +161,8 @@ export function MarketingPage() {
       {/* ── Nav ──────────────────────────────────────────────────────── */}
       <nav className="fixed top-0 inset-x-0 z-50 bg-white/80 backdrop-blur-md border-b border-border-subtle">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center">
-            <img src="/digipromix-logo.png" alt="DigiPromix AI" className="h-9 w-auto object-contain" />
+          <div className="flex items-center shrink-0">
+            <img src="/digipromix-logo.png" alt="DigiPromix AI" className="h-11 sm:h-10 w-auto object-contain" />
           </div>
 
           <div className="hidden md:flex items-center gap-8">
@@ -188,15 +173,15 @@ export function MarketingPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <Link to="/login" className="text-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors hidden sm:block">
               Sign in
             </Link>
             <Link
               to="/register"
-              className="text-sm font-medium text-white bg-gradient-brand px-4 py-2 rounded-lg hover:brightness-105 transition-all shadow-soft"
+              className="text-sm font-medium text-white bg-gradient-brand px-3.5 py-2 sm:px-4 rounded-lg hover:brightness-105 transition-all shadow-soft whitespace-nowrap"
             >
-              Start Free Trial
+              Start free
             </Link>
           </div>
         </div>
@@ -230,7 +215,7 @@ export function MarketingPage() {
               to="/register"
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 text-white bg-gradient-brand px-6 py-3 rounded-xl font-semibold text-base hover:brightness-105 hover:shadow-soft-md transition-all shadow-soft"
             >
-              Start Free Trial
+              Start free
               <ArrowRight size={16} />
             </Link>
             <a
@@ -242,7 +227,7 @@ export function MarketingPage() {
             </a>
           </div>
 
-          <p className="mt-4 text-xs text-on-surface-variant">No credit card required · 14-day free trial</p>
+          <p className="mt-4 text-xs text-on-surface-variant">Free during our pilot · No credit card required</p>
 
           <p className="mt-6 text-sm font-semibold text-primary bg-indigo-tint border border-primary/20 inline-block px-4 py-2 rounded-full animate-fade-in-up">
             Built for Real Estate · Healthcare · Retail · Education · Restaurants & Modern Enterprises
@@ -528,7 +513,7 @@ export function MarketingPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto items-start">
             {PRICING.map(p => (
               <div
                 key={p.name}
@@ -540,7 +525,7 @@ export function MarketingPage() {
               >
                 {p.highlight && (
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-brand text-white text-xs font-bold px-3 py-1 rounded-full">
-                    Included free in pilot
+                    Free during pilot
                   </div>
                 )}
                 <p className="font-bold text-on-surface text-lg">{p.name}</p>
@@ -580,9 +565,19 @@ export function MarketingPage() {
             ))}
           </div>
 
-          <p className="mt-8 text-center text-xs text-on-surface-variant">
-            No SaaS subscription fees are charged during the pilot. Optional paid plans, if introduced later, are always communicated in advance per § 10 of our{' '}
-            <Link to="/terms" className="text-primary hover:underline font-medium">Terms of Service</Link>.
+          <div className="mt-8 max-w-4xl mx-auto rounded-xl border border-border-subtle bg-surface-container-low/50 px-5 py-3.5 text-center text-xs text-on-surface">
+            <span className="font-semibold">All plans include:</span> EU hosting (Ireland) ·{' '}
+            <Link to="/dpa" className="text-primary hover:underline font-medium">Art. 28 GDPR Data Processing Agreement</Link> ·{' '}
+            free{' '}
+            <Link to="/docs/data-export" className="text-primary hover:underline font-medium">data export</Link>{' '}
+            and switching · new ads always start paused
+          </div>
+
+          <p className="mt-5 max-w-3xl mx-auto text-center text-xs text-on-surface-variant leading-relaxed">
+            No subscription fees are charged during the pilot. Advertising costs on Meta and Google are billed by those
+            platforms directly. When the pilot ends, nothing switches to a paid plan automatically: we will announce
+            any paid plans at least six weeks in advance, and you decide whether to continue (§§ 3 and 10 of our{' '}
+            <Link to="/terms" className="text-primary hover:underline font-medium">Terms of Service</Link>).
           </p>
         </div>
       </section>
@@ -597,7 +592,7 @@ export function MarketingPage() {
             <div className="relative">
               <div className="inline-flex items-center gap-2 bg-white/10 border border-white/20 text-white text-xs font-semibold px-3 py-1.5 rounded-full mb-6">
                 <Shield size={12} />
-                14-day free trial · No credit card required
+                Free during our pilot · No credit card required
               </div>
               <h2 className="text-3xl sm:text-4xl font-bold text-white tracking-tight mb-4">
                 Ready to Grow Faster With AI?
@@ -612,7 +607,7 @@ export function MarketingPage() {
                   to="/register"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white text-primary font-semibold px-6 py-3 rounded-xl hover:bg-indigo-tint transition-colors shadow-soft-md"
                 >
-                  Start Free Trial
+                  Start free
                   <ChevronRight size={16} />
                 </Link>
                 <a
