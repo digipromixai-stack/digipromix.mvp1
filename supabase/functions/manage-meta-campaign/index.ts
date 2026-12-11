@@ -1,21 +1,74 @@
 /**
  * manage-meta-campaign Edge Function
  *
- * POST { campaign_id, action }
- * action: "pause" | "enable" | "delete"
+ * POST { campaign_id, action, daily_budget? }
+ * action: "pause" | "enable" | "delete" | "update_budget" | "sync_status"
  *
- * Syncs the action to Meta (Facebook) Marketing API v19 for the campaign,
- * ad set, and ad associated with the campaign.
+ * Syncs status/budget/deletion to Meta Marketing API for Campaign, Ad Set,
+ * and Ad, then reads back Meta's configured & effective_status before
+ * updating DigiPromix's database.
  */
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { META_GRAPH as GRAPH } from '../_shared/config.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
-import { META_GRAPH as GRAPH } from '../_shared/config.ts'
+
+interface MetaErrorObj {
+  code?: number
+  error_subcode?: number
+  message?: string
+  error_user_title?: string
+  error_user_msg?: string
+}
+
+interface MetaIssue {
+  error_code?: number
+  error_message?: string
+  error_summary?: string
+  error_type?: string
+  level?: string
+}
+
+interface MetaNodeReadback {
+  id: string
+  name?: string
+  status?: string
+  configured_status?: string
+  effective_status?: string
+  issues_info?: MetaIssue[]
+}
+
+interface MetaCampaignReadback extends MetaNodeReadback {
+  adsets?: { data?: MetaNodeReadback[] }
+  ads?: { data?: MetaNodeReadback[] }
+  error?: MetaErrorObj
+}
+
+const BLOCKED_EFFECTIVE_STATUSES = new Set([
+  'PAUSED',
+  'CAMPAIGN_PAUSED',
+  'ADSET_PAUSED',
+  'DISAPPROVED',
+  'WITH_ISSUES',
+  'PENDING_BILLING_INFO',
+  'ARCHIVED',
+  'DELETED',
+])
+
+const ACCOUNT_STATUS_REASONS: Record<number, string> = {
+  2:   'Meta ad account is disabled.',
+  3:   'Meta ad account has an unsettled balance or requires a valid payment method.',
+  7:   'Meta ad account is pending risk review.',
+  8:   'Meta ad account is pending settlement.',
+  9:   'Meta ad account is in a grace period — verify billing/account settings in Meta Ads Manager.',
+  100: 'Meta ad account is pending closure.',
+  101: 'Meta ad account is closed.',
+}
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -24,7 +77,14 @@ function json(body: unknown, status = 200) {
   })
 }
 
-async function metaPost(path: string, token: string, payload: Record<string, unknown>) {
+async function metaGet<T = Record<string, unknown>>(path: string, token: string): Promise<T & { error?: MetaErrorObj }> {
+  const res = await fetch(`${GRAPH}${path}`, {
+    headers: { 'Authorization': `Bearer ${token}` },
+  })
+  return res.json()
+}
+
+async function metaPost(path: string, token: string, payload: Record<string, unknown>): Promise<Record<string, unknown> & { error?: MetaErrorObj }> {
   const res = await fetch(`${GRAPH}${path}`, {
     method: 'POST',
     headers: {
@@ -36,7 +96,7 @@ async function metaPost(path: string, token: string, payload: Record<string, unk
   return res.json()
 }
 
-async function metaDelete(path: string, token: string) {
+async function metaDelete(path: string, token: string): Promise<Record<string, unknown> & { error?: MetaErrorObj }> {
   const res = await fetch(`${GRAPH}${path}`, {
     method: 'DELETE',
     headers: { 'Authorization': `Bearer ${token}` },
@@ -44,8 +104,27 @@ async function metaDelete(path: string, token: string) {
   return res.json()
 }
 
-function isTokenExpired(err: { code?: number }): boolean {
-  return err.code === 190 || err.code === 102
+function isTokenExpired(err?: MetaErrorObj): boolean {
+  return err?.code === 190 || err?.code === 102
+}
+
+function formatMetaErr(label: string, err?: MetaErrorObj): string {
+  if (!err) return `${label}: Unknown Meta API error`
+  const parts = [
+    err.error_user_title,
+    err.error_user_msg || err.message || 'Unknown Meta API error',
+  ].filter(Boolean)
+  const codeSuffix = err.code ? ` (code ${err.code}${err.error_subcode ? `/${err.error_subcode}` : ''})` : ''
+  return `${label}: ${parts.join(' — ')}${codeSuffix}`
+}
+
+function formatIssues(label: string, node: MetaNodeReadback): string[] {
+  const out: string[] = []
+  for (const issue of node.issues_info ?? []) {
+    const msg = issue.error_message || issue.error_summary || `Issue code ${issue.error_code ?? 'unknown'}`
+    out.push(`${label}: ${msg}`)
+  }
+  return out
 }
 
 Deno.serve(async (req) => {
@@ -69,46 +148,87 @@ Deno.serve(async (req) => {
 
     const body = await req.json()
     const { campaign_id, action, daily_budget } = body as {
-      campaign_id?: string; action?: string; daily_budget?: number
+      campaign_id?: string
+      action?: string
+      daily_budget?: number
     }
     if (!campaign_id) return json({ error: 'campaign_id required' }, 400)
-    if (!['pause', 'enable', 'delete', 'update_budget'].includes(action ?? '')) {
-      return json({ error: 'action must be: pause | enable | delete | update_budget' }, 400)
+    if (!['pause', 'enable', 'delete', 'update_budget', 'sync_status'].includes(action ?? '')) {
+      return json({ error: 'action must be: pause | enable | delete | update_budget | sync_status' }, 400)
     }
 
-    // Fetch campaign
+    // Fetch campaign and verify caller is owner or active workspace member
     const { data: campaign, error: campErr } = await admin
-      .from('campaigns').select('*')
-      .eq('id', campaign_id).eq('user_id', user.id).single()
+      .from('campaigns')
+      .select('*')
+      .eq('id', campaign_id)
+      .single()
     if (campErr || !campaign) return json({ error: 'Campaign not found' }, 404)
+
+    const workspaceUserId = campaign.user_id as string
+    if (workspaceUserId !== user.id) {
+      const { data: member } = await admin
+        .from('business_members')
+        .select('id')
+        .eq('business_id', workspaceUserId)
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+        .maybeSingle()
+      if (!member) return json({ error: 'Campaign not found' }, 404)
+    }
 
     const metaCampaignId = campaign.meta_campaign_id as string | null
     const metaAdsetId    = campaign.meta_adset_id as string | null
     const metaAdId       = campaign.meta_ad_id as string | null
 
-    // No Meta link — just update DB
+    // Only delete may proceed without a linked Meta campaign.
+    // Activate / Pause / Sync / Update Budget must NEVER silently flip DB status without Meta confirmation.
     if (!metaCampaignId) {
       if (action === 'delete') {
         await admin.from('campaigns').delete().eq('id', campaign_id)
         return json({ success: true, message: 'Campaign deleted (no Meta campaign linked)' })
       }
-      const dbStatus = action === 'pause' ? 'paused' : 'active'
-      await admin.from('campaigns').update({ status: dbStatus }).eq('id', campaign_id)
-      return json({ success: true, message: `Campaign ${action}d (no Meta campaign linked)` })
+      return json({
+        success: false,
+        error: 'This campaign is not linked to Meta Ads yet. Post it to Meta Ads before activating, pausing, or syncing.',
+      }, 400)
     }
 
-    // Fetch Meta integration
+    // Fetch active Meta integration for the workspace
     const { data: integration, error: intErr } = await admin
-      .from('ad_integrations').select('*')
-      .eq('user_id', user.id).eq('platform', 'meta').eq('is_active', true).single()
-    if (intErr || !integration) return json({ error: 'Meta account not connected. Please reconnect in Settings.' }, 400)
+      .from('ad_integrations')
+      .select('*')
+      .eq('user_id', workspaceUserId)
+      .eq('platform', 'meta')
+      .eq('is_active', true)
+      .single()
+    if (intErr || !integration) {
+      return json({
+        success: false,
+        error: 'Meta account not connected. Please reconnect Facebook in Settings.',
+      }, 400)
+    }
 
     const token = integration.access_token as string
     const errors: string[] = []
 
+    const updateCampaignWithFallback = async (patch: Record<string, unknown>) => {
+      const { error } = await admin.from('campaigns').update(patch).eq('id', campaign_id)
+      if (error && 'meta_effective_status' in patch && error.message?.includes('meta_effective_status')) {
+        const retry = { ...patch }
+        delete retry.meta_effective_status
+        await admin.from('campaigns').update(retry).eq('id', campaign_id)
+      }
+    }
+
+    const fetchCampaignReadback = () =>
+      metaGet<MetaCampaignReadback>(
+        `/${metaCampaignId}?fields=id,name,status,configured_status,effective_status,issues_info,adsets{id,name,status,configured_status,effective_status,issues_info},ads{id,name,status,configured_status,effective_status,issues_info}`,
+        token,
+      )
+
     // ── DELETE ────────────────────────────────────────────────────────────────
     if (action === 'delete') {
-      // Delete in reverse: Ad → AdSet → Campaign
       if (metaAdId) {
         const r = await metaDelete(`/${metaAdId}`, token)
         if (r.error) {
@@ -116,19 +236,29 @@ Deno.serve(async (req) => {
             await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
             return json({ error: 'Meta token expired. Please reconnect in Settings.' }, 401)
           }
-          errors.push(`Ad: ${r.error.message}`)
+          errors.push(formatMetaErr('Ad', r.error))
         }
       }
       if (metaAdsetId) {
         const r = await metaDelete(`/${metaAdsetId}`, token)
-        if (r.error && !isTokenExpired(r.error)) errors.push(`AdSet: ${r.error.message}`)
+        if (r.error) {
+          if (isTokenExpired(r.error)) {
+            await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+            return json({ error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+          }
+          errors.push(formatMetaErr('AdSet', r.error))
+        }
       }
       const r = await metaDelete(`/${metaCampaignId}`, token)
-      if (r.error && !isTokenExpired(r.error)) errors.push(`Campaign: ${r.error.message}`)
+      if (r.error) {
+        if (isTokenExpired(r.error)) {
+          await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+          return json({ error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+        }
+        errors.push(formatMetaErr('Campaign', r.error))
+      }
 
-      // Always delete from DB
       await admin.from('campaigns').delete().eq('id', campaign_id)
-
       if (errors.length > 0) {
         return json({ success: true, warnings: errors, message: 'Deleted from app. Some Meta objects may need manual removal.' })
       }
@@ -137,42 +267,19 @@ Deno.serve(async (req) => {
 
     // ── UPDATE BUDGET ─────────────────────────────────────────────────────────
     if (action === 'update_budget') {
-      if (!metaCampaignId) {
-        // No Meta link — just update DB
-        if (daily_budget && daily_budget > 0) {
-          await admin.from('campaigns').update({ daily_budget }).eq('id', campaign_id)
-        }
-        return json({ success: true, message: 'Budget updated in app (no Meta campaign linked).' })
-      }
-
       if (!daily_budget || daily_budget < 1) {
-        return json({ error: 'daily_budget must be at least 1' }, 400)
+        return json({ success: false, error: 'daily_budget must be at least 1' }, 400)
       }
 
-      // Fetch Meta integration
-      const { data: integration, error: intErr } = await admin
-        .from('ad_integrations').select('*')
-        .eq('user_id', user.id).eq('platform', 'meta').eq('is_active', true).single()
-      if (intErr || !integration) {
-        return json({ error: 'Meta account not connected. Please reconnect in Settings.' }, 400)
-      }
-
-      const token = integration.access_token as string
-
-      // Get the account currency so we convert correctly
-      const acctRes = await fetch(`${GRAPH}/${metaCampaignId}?fields=daily_budget,status&access_token=${encodeURIComponent(token)}`)
-      const acctData = await acctRes.json() as Record<string, unknown> & { error?: { code?: number; message?: string } }
+      const acctData = await metaGet(`/${metaCampaignId}?fields=daily_budget,status`, token)
       if (acctData.error) {
-        const expired = (acctData.error.code === 190 || acctData.error.code === 102)
-        if (expired) {
+        if (isTokenExpired(acctData.error)) {
           await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
-          return json({ error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+          return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
         }
-        return json({ error: acctData.error.message ?? 'Meta error fetching campaign' }, 400)
+        return json({ success: false, error: formatMetaErr('Meta campaign check failed', acctData.error) }, 400)
       }
 
-      // Convert to Meta's smallest currency unit. Same rule as launch-meta-campaign:
-      // zero-decimal currencies are sent as-is, everything else ×100.
       const ZERO_DECIMAL_CURRENCIES = new Set(['JPY', 'KRW', 'VND', 'IDR'])
       const acctCurrency = (integration.currency as string | null) ?? 'USD'
       const dailyBudgetCents = ZERO_DECIMAL_CURRENCIES.has(acctCurrency)
@@ -183,59 +290,318 @@ Deno.serve(async (req) => {
         daily_budget: dailyBudgetCents,
       })
       if (updateRes.error) {
-        const expired = (updateRes.error.code === 190 || updateRes.error.code === 102)
-        if (expired) {
+        if (isTokenExpired(updateRes.error)) {
           await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
-          return json({ error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+          return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
         }
-        return json({ error: updateRes.error.message ?? 'Meta budget update failed' }, 400)
+        return json({ success: false, error: formatMetaErr('Meta budget update failed', updateRes.error) }, 400)
       }
 
-      // Sync DB
       await admin.from('campaigns').update({ daily_budget }).eq('id', campaign_id)
       return json({ success: true, message: `Budget updated to ${daily_budget}/day on Meta and in app.` })
     }
 
-    // ── PAUSE / ENABLE ────────────────────────────────────────────────────────
-    const metaStatus = action === 'pause' ? 'PAUSED' : 'ACTIVE'
-    const dbStatus   = action === 'pause' ? 'paused' : 'active'
+    // ── SYNC STATUS ───────────────────────────────────────────────────────────
+    if (action === 'sync_status') {
+      const rb = await fetchCampaignReadback()
+      if (rb.error) {
+        if (isTokenExpired(rb.error)) {
+          await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+          return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+        }
+        const msg = formatMetaErr('Failed to read status from Meta', rb.error)
+        return json({ success: false, error: msg }, 400)
+      }
 
-    // Update Campaign
+      const adsets = rb.adsets?.data ?? []
+      const ads = rb.ads?.data ?? []
+      const allActive =
+        rb.status === 'ACTIVE' &&
+        adsets.every(a => a.status === 'ACTIVE') &&
+        ads.every(a => a.status === 'ACTIVE')
+      const blockingAd = ads.find(a => BLOCKED_EFFECTIVE_STATUSES.has(a.effective_status ?? ''))
+      const effectiveSummary =
+        blockingAd?.effective_status ??
+        ads.find(a => a.effective_status && a.effective_status !== 'ACTIVE')?.effective_status ??
+        rb.effective_status ??
+        rb.status ??
+        'UNKNOWN'
+
+      const issues = [
+        ...formatIssues('Campaign', rb),
+        ...adsets.flatMap(a => formatIssues('AdSet', a)),
+        ...ads.flatMap(a => formatIssues('Ad', a)),
+      ]
+
+      const nextDbStatus =
+        allActive && !BLOCKED_EFFECTIVE_STATUSES.has(rb.effective_status ?? '') && !blockingAd
+          ? 'active'
+          : 'paused'
+
+      await updateCampaignWithFallback({
+        status: nextDbStatus,
+        meta_effective_status: effectiveSummary,
+        meta_adset_id: metaAdsetId ?? adsets[0]?.id ?? null,
+        meta_ad_id: metaAdId ?? ads[0]?.id ?? null,
+        meta_error: issues.length > 0 ? issues.join(' | ') : null,
+      })
+
+      return json({
+        success: true,
+        status: nextDbStatus,
+        meta_campaign_id: metaCampaignId,
+        meta_status: rb.status ?? null,
+        meta_effective_status: effectiveSummary,
+        adsets: adsets.map(a => ({ id: a.id, status: a.status, effective_status: a.effective_status })),
+        ads: ads.map(a => ({ id: a.id, status: a.status, effective_status: a.effective_status })),
+      })
+    }
+
+    // ── PAUSE / ENABLE ────────────────────────────────────────────────────────
+    const isEnable = action === 'enable'
+    const metaStatus = isEnable ? 'ACTIVE' : 'PAUSED'
+
+    // Step 1: Read current Meta campaign, adsets, ads + ad account standing
+    const [preState, acctStanding] = await Promise.all([
+      fetchCampaignReadback(),
+      isEnable && integration.account_id
+        ? metaGet<{ account_status?: number; disable_reason?: number }>(`/${integration.account_id}?fields=account_status,disable_reason`, token)
+        : Promise.resolve(null),
+    ])
+
+    if (preState.error) {
+      if (isTokenExpired(preState.error)) {
+        await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+        return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+      }
+      const msg = formatMetaErr('Could not read campaign from Meta', preState.error)
+      await updateCampaignWithFallback({ meta_error: msg })
+      return json({ success: false, error: msg }, 400)
+    }
+
+    if (acctStanding?.error) {
+      if (isTokenExpired(acctStanding.error)) {
+        await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+        return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+      }
+    } else if (isEnable && acctStanding && typeof acctStanding.account_status === 'number' && acctStanding.account_status !== 1) {
+      const reason =
+        ACCOUNT_STATUS_REASONS[acctStanding.account_status] ??
+        `Meta ad account cannot run ads (account_status=${acctStanding.account_status}, disable_reason=${acctStanding.disable_reason ?? 'none'}).`
+      await updateCampaignWithFallback({
+        status: 'paused',
+        meta_effective_status: 'WITH_ISSUES',
+        meta_error: reason,
+      })
+      return json({ success: false, error: reason }, 400)
+    }
+
+    // Collect every adset & ad under the campaign (prefer live Meta list + fallback to stored IDs)
+    const adsetIds = Array.from(new Set([
+      ...(preState.adsets?.data?.map(a => a.id) ?? []),
+      ...(metaAdsetId ? [metaAdsetId] : []),
+    ]))
+    const adIds = Array.from(new Set([
+      ...(preState.ads?.data?.map(a => a.id) ?? []),
+      ...(metaAdId ? [metaAdId] : []),
+    ]))
+
+    const rollbackAppliedToPaused = async (updatedCampaign: boolean, updatedAdsets: string[], updatedAds: string[]) => {
+      if (!isEnable) return
+      const rollbackCalls: Promise<unknown>[] = []
+      for (const id of updatedAds) rollbackCalls.push(metaPost(`/${id}`, token, { status: 'PAUSED' }).catch(() => null))
+      for (const id of updatedAdsets) rollbackCalls.push(metaPost(`/${id}`, token, { status: 'PAUSED' }).catch(() => null))
+      if (updatedCampaign) rollbackCalls.push(metaPost(`/${metaCampaignId}`, token, { status: 'PAUSED' }).catch(() => null))
+      await Promise.all(rollbackCalls)
+    }
+
+    let updatedCampaign = false
+    const updatedAdsets: string[] = []
+    const updatedAds: string[] = []
+
+    // Step 2a: Update Campaign
     const cRes = await metaPost(`/${metaCampaignId}`, token, { status: metaStatus })
     if (cRes.error) {
       if (isTokenExpired(cRes.error)) {
         await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
-        return json({ error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+        return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
       }
-      errors.push(`Campaign: ${cRes.error.message}`)
+      errors.push(formatMetaErr('Campaign', cRes.error))
+    } else {
+      updatedCampaign = true
     }
 
-    // Update AdSet
-    if (metaAdsetId) {
-      const aRes = await metaPost(`/${metaAdsetId}`, token, { status: metaStatus })
-      if (aRes.error && !isTokenExpired(aRes.error)) errors.push(`AdSet: ${aRes.error.message}`)
+    // Step 2b: Update AdSet(s)
+    for (const asId of adsetIds) {
+      const aRes = await metaPost(`/${asId}`, token, { status: metaStatus })
+      if (aRes.error) {
+        if (isTokenExpired(aRes.error)) {
+          await rollbackAppliedToPaused(updatedCampaign, updatedAdsets, updatedAds)
+          await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+          return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+        }
+        errors.push(formatMetaErr(`AdSet ${asId}`, aRes.error))
+      } else {
+        updatedAdsets.push(asId)
+      }
     }
 
-    // Update Ad
-    if (metaAdId) {
-      const adRes = await metaPost(`/${metaAdId}`, token, { status: metaStatus })
-      if (adRes.error && !isTokenExpired(adRes.error)) errors.push(`Ad: ${adRes.error.message}`)
+    // Step 2c: Update Ad(s)
+    for (const adId of adIds) {
+      const adRes = await metaPost(`/${adId}`, token, { status: metaStatus })
+      if (adRes.error) {
+        if (isTokenExpired(adRes.error)) {
+          await rollbackAppliedToPaused(updatedCampaign, updatedAdsets, updatedAds)
+          await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+          return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+        }
+        errors.push(formatMetaErr(`Ad ${adId}`, adRes.error))
+      } else {
+        updatedAds.push(adId)
+      }
     }
 
     if (errors.length > 0) {
-      return json({ success: false, errors, message: 'Meta update failed — status unchanged.' }, 400)
+      await rollbackAppliedToPaused(updatedCampaign, updatedAdsets, updatedAds)
+      const combinedError = errors.join(' | ')
+      await updateCampaignWithFallback({
+        ...(isEnable ? { status: 'paused' } : {}),
+        meta_error: combinedError,
+      })
+      return json({
+        success: false,
+        error: combinedError,
+        errors,
+        message: isEnable
+          ? 'Meta rejected activation — campaign remains Paused.'
+          : 'Meta rejected pause — campaign status unchanged.',
+      }, 400)
     }
 
-    // Only update DB after Meta calls succeed
-    await admin.from('campaigns').update({ status: dbStatus }).eq('id', campaign_id)
+    // Step 3: Read back status & effective_status directly from Meta to verify acceptance
+    const rb = await fetchCampaignReadback()
+    if (rb.error) {
+      if (isTokenExpired(rb.error)) {
+        await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+        return json({ success: false, error: 'Meta token expired while verifying status. Please reconnect in Settings.' }, 401)
+      }
+      await rollbackAppliedToPaused(updatedCampaign, updatedAdsets, updatedAds)
+      const msg = formatMetaErr('Meta read-back verification failed', rb.error)
+      await updateCampaignWithFallback({ ...(isEnable ? { status: 'paused' } : {}), meta_error: msg })
+      return json({ success: false, error: msg }, 400)
+    }
+
+    const rbAdsets = rb.adsets?.data ?? []
+    const rbAds = rb.ads?.data ?? []
+
+    if (isEnable) {
+      const issues = [
+        ...formatIssues('Campaign', rb),
+        ...rbAdsets.flatMap(a => formatIssues('AdSet', a)),
+        ...rbAds.flatMap(a => formatIssues('Ad', a)),
+      ]
+
+      const blockedReasons: string[] = [...issues]
+      if (rb.status !== 'ACTIVE') {
+        blockedReasons.push(`Campaign status on Meta remained ${rb.status ?? 'UNKNOWN'}`)
+      }
+      if (BLOCKED_EFFECTIVE_STATUSES.has(rb.effective_status ?? '')) {
+        blockedReasons.push(`Campaign effective_status on Meta is ${rb.effective_status}`)
+      }
+      for (const a of rbAdsets) {
+        if (a.status !== 'ACTIVE' || BLOCKED_EFFECTIVE_STATUSES.has(a.effective_status ?? '')) {
+          blockedReasons.push(`AdSet ${a.id} has status=${a.status}, effective_status=${a.effective_status}`)
+        }
+      }
+      for (const ad of rbAds) {
+        if (ad.status !== 'ACTIVE' || BLOCKED_EFFECTIVE_STATUSES.has(ad.effective_status ?? '')) {
+          blockedReasons.push(`Ad ${ad.id} has status=${ad.status}, effective_status=${ad.effective_status}`)
+        }
+      }
+
+      if (blockedReasons.length > 0) {
+        await rollbackAppliedToPaused(true, adsetIds, adIds)
+        const errMsg = `Meta did not activate delivery: ${blockedReasons.join(' | ')}`
+        const effectiveReported =
+          rbAds.find(a => BLOCKED_EFFECTIVE_STATUSES.has(a.effective_status ?? ''))?.effective_status ??
+          rb.effective_status ??
+          'PAUSED'
+        await updateCampaignWithFallback({
+          status: 'paused',
+          meta_effective_status: effectiveReported,
+          meta_error: errMsg,
+        })
+        return json({
+          success: false,
+          error: errMsg,
+          meta_status: rb.status ?? 'PAUSED',
+          meta_effective_status: effectiveReported,
+          adsets: rbAdsets,
+          ads: rbAds,
+        }, 409)
+      }
+
+      const acceptedEffective =
+        rbAds.find(a => a.effective_status && a.effective_status !== 'ACTIVE')?.effective_status ??
+        rb.effective_status ??
+        'ACTIVE'
+
+      await updateCampaignWithFallback({
+        status: 'active',
+        meta_effective_status: acceptedEffective,
+        meta_adset_id: metaAdsetId ?? rbAdsets[0]?.id ?? null,
+        meta_ad_id: metaAdId ?? rbAds[0]?.id ?? null,
+        meta_error: null,
+      })
+
+      return json({
+        success: true,
+        status: 'active',
+        meta_campaign_id: metaCampaignId,
+        meta_status: rb.status ?? 'ACTIVE',
+        meta_effective_status: acceptedEffective,
+        adsets: rbAdsets.map(a => ({ id: a.id, status: a.status, effective_status: a.effective_status })),
+        ads: rbAds.map(a => ({ id: a.id, status: a.status, effective_status: a.effective_status })),
+        message: `Campaign, ad set, and ad set to ACTIVE on Meta (effective status: ${acceptedEffective}).`,
+      })
+    }
+
+    // PAUSE verification
+    const notPaused: string[] = []
+    if (rb.status !== 'PAUSED') notPaused.push(`Campaign remained ${rb.status ?? 'UNKNOWN'}`)
+    for (const a of rbAdsets) {
+      if (a.status !== 'PAUSED') notPaused.push(`AdSet ${a.id} remained ${a.status ?? 'UNKNOWN'}`)
+    }
+    for (const ad of rbAds) {
+      if (ad.status !== 'PAUSED') notPaused.push(`Ad ${ad.id} remained ${ad.status ?? 'UNKNOWN'}`)
+    }
+    if (notPaused.length > 0) {
+      const errMsg = `Meta did not confirm PAUSED status: ${notPaused.join(' | ')}`
+      await updateCampaignWithFallback({ meta_error: errMsg })
+      return json({ success: false, error: errMsg }, 400)
+    }
+
+    const pausedEffective = rb.effective_status ?? 'PAUSED'
+    await updateCampaignWithFallback({
+      status: 'paused',
+      meta_effective_status: pausedEffective,
+      meta_adset_id: metaAdsetId ?? rbAdsets[0]?.id ?? null,
+      meta_ad_id: metaAdId ?? rbAds[0]?.id ?? null,
+      meta_error: null,
+    })
 
     return json({
       success: true,
-      message: `Campaign ${action === 'pause' ? 'paused' : 'enabled'} in Meta and app.`,
+      status: 'paused',
+      meta_campaign_id: metaCampaignId,
+      meta_status: rb.status ?? 'PAUSED',
+      meta_effective_status: pausedEffective,
+      adsets: rbAdsets.map(a => ({ id: a.id, status: a.status, effective_status: a.effective_status })),
+      ads: rbAds.map(a => ({ id: a.id, status: a.status, effective_status: a.effective_status })),
+      message: `Campaign, ad set, and ad paused on Meta (effective status: ${pausedEffective}).`,
     })
-
   } catch (err) {
     console.error(err)
-    return json({ error: 'Internal server error' }, 500)
+    return json({ success: false, error: 'Internal server error' }, 500)
   }
 })

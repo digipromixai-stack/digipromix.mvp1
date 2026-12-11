@@ -486,7 +486,9 @@ function CampaignCard({
 }) {
   const { mutate: updateStatus, isPending: updatingStatus } = useUpdateCampaignStatus()
   const { mutate: deleteCampaign, isPending: deleting } = useDeleteCampaign()
+  const { toast } = useToast()
   const [showMetrics, setShowMetrics] = useState(false)
+  const isLinked = !!(campaign.meta_campaign_id || campaign.google_campaign_id)
 
   return (
     <div className="bg-surface-card rounded-xl border border-border-subtle hover:shadow-soft transition-shadow">
@@ -512,8 +514,22 @@ function CampaignCard({
                   </p>
                 )}
               </div>
-              <StatusBadge status={campaign.status} />
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <StatusBadge status={campaign.status} />
+                {campaign.meta_campaign_id && campaign.meta_effective_status && (
+                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant border border-border-subtle">
+                    Meta: {campaign.meta_effective_status}
+                  </span>
+                )}
+              </div>
             </div>
+
+            {campaign.meta_error && (
+              <div className="mt-2 flex items-start gap-1.5 p-2 rounded-lg bg-red-tint border border-danger/20 text-xs text-danger">
+                <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                <span>{campaign.meta_error}</span>
+              </div>
+            )}
 
             <p className="text-sm text-on-surface mt-2 line-clamp-2 font-medium">{campaign.headline}</p>
 
@@ -593,7 +609,13 @@ function CampaignCard({
                 </Link>
                 {campaign.status === 'active' && (
                   <button
-                    onClick={() => updateStatus({ id: campaign.id, status: 'paused', googleCampaignId: campaign.google_campaign_id, metaCampaignId: campaign.meta_campaign_id })}
+                    onClick={() => updateStatus(
+                      { id: campaign.id, status: 'paused', googleCampaignId: campaign.google_campaign_id, metaCampaignId: campaign.meta_campaign_id },
+                      {
+                        onSuccess: (res) => toast(res?.meta_effective_status ? `Paused on Meta (${res.meta_effective_status})` : 'Campaign paused', 'success'),
+                        onError: (e) => toast(`Pause failed: ${(e as Error).message}`, 'error'),
+                      },
+                    )}
                     disabled={updatingStatus}
                     className="text-xs px-2.5 py-1 rounded-lg border border-warning/30 text-warning hover:bg-orange-tint transition-colors disabled:opacity-50"
                   >{updatingStatus ? '...' : 'Pause'}</button>
@@ -604,16 +626,28 @@ function CampaignCard({
                     className="text-xs px-2.5 py-1 rounded-lg border border-primary/30 text-primary hover:bg-indigo-tint transition-colors"
                   >Continue</button>
                 )}
-                {campaign.status === 'paused' && (
+                {campaign.status === 'paused' && isLinked && (
                   <button
                     onClick={() => onActivate(campaign)}
                     disabled={updatingStatus}
                     className="text-xs px-2.5 py-1 rounded-lg border border-success/30 text-success hover:bg-emerald-50 transition-colors disabled:opacity-50"
                   >{updatingStatus ? '...' : 'Resume'}</button>
                 )}
+                {campaign.status === 'paused' && !isLinked && (
+                  <button
+                    onClick={() => onContinueDraft(campaign)}
+                    className="text-xs px-2.5 py-1 rounded-lg border border-primary/30 text-primary hover:bg-indigo-tint transition-colors"
+                  >Post to Meta</button>
+                )}
                 {campaign.status === 'active' && (
                   <button
-                    onClick={() => updateStatus({ id: campaign.id, status: 'completed', googleCampaignId: campaign.google_campaign_id, metaCampaignId: campaign.meta_campaign_id })}
+                    onClick={() => updateStatus(
+                      { id: campaign.id, status: 'completed', googleCampaignId: campaign.google_campaign_id, metaCampaignId: campaign.meta_campaign_id },
+                      {
+                        onSuccess: () => toast('Campaign completed', 'success'),
+                        onError: (e) => toast(`Complete failed: ${(e as Error).message}`, 'error'),
+                      },
+                    )}
                     disabled={updatingStatus}
                     className="text-xs px-2.5 py-1 rounded-lg border border-primary/30 text-primary hover:bg-indigo-tint transition-colors disabled:opacity-50"
                   >Complete</button>
@@ -665,8 +699,10 @@ function KanbanCard({
   onContinueDraft: (c: Campaign) => void
 }) {
   const { mutate: updateStatus, isPending } = useUpdateCampaignStatus()
+  const { toast } = useToast()
   const navigate = useNavigate()
   const sym = useCampaignCurrencySymbol(campaign)
+  const isLinked = !!(campaign.meta_campaign_id || campaign.google_campaign_id)
   const primaryChannel = campaign.channels[0]
   const ChannelIcon = primaryChannel ? (CHANNEL_ICONS[primaryChannel] ?? Globe) : Rocket
   const iconBg = primaryChannel ? (KANBAN_ICON_BG[primaryChannel] ?? 'bg-indigo-tint text-primary') : 'bg-indigo-tint text-primary'
@@ -710,17 +746,29 @@ function KanbanCard({
           )}
           {campaign.status === 'active' && (
             <button
-              onClick={() => updateStatus({ id: campaign.id, status: 'paused', googleCampaignId: campaign.google_campaign_id, metaCampaignId: campaign.meta_campaign_id })}
+              onClick={() => updateStatus(
+                { id: campaign.id, status: 'paused', googleCampaignId: campaign.google_campaign_id, metaCampaignId: campaign.meta_campaign_id },
+                {
+                  onSuccess: (res) => toast(res?.meta_effective_status ? `Paused on Meta (${res.meta_effective_status})` : 'Campaign paused', 'success'),
+                  onError: (e) => toast(`Pause failed: ${(e as Error).message}`, 'error'),
+                },
+              )}
               disabled={isPending}
               className="text-[10px] font-bold px-2 py-1 rounded-lg bg-orange-tint text-warning hover:opacity-80 transition-colors disabled:opacity-50"
             >Pause</button>
           )}
-          {campaign.status === 'paused' && (
+          {campaign.status === 'paused' && isLinked && (
             <button
               onClick={() => onActivate(campaign)}
               disabled={isPending}
               className="text-[10px] font-bold px-2 py-1 rounded-lg bg-indigo-tint text-primary hover:opacity-80 transition-colors disabled:opacity-50"
             >Resume</button>
+          )}
+          {campaign.status === 'paused' && !isLinked && (
+            <button
+              onClick={() => onContinueDraft(campaign)}
+              className="text-[10px] font-bold px-2 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
+            >Post to Meta</button>
           )}
         </div>
       </div>
@@ -798,12 +846,17 @@ export function CampaignsPage() {
         metaCampaignId: activatingCampaign.meta_campaign_id,
       },
       {
-        onSuccess: () => {
-          toast('Campaign activated and running', 'success')
+        onSuccess: (res) => {
+          const eff = res?.meta_effective_status
+          toast(
+            eff ? `Campaign activated on Meta (effective status: ${eff})` : 'Campaign activated and running',
+            'success',
+          )
           setActivatingCampaign(null)
         },
         onError: (e) => {
           toast(`Activation failed: ${(e as Error).message}`, 'error')
+          setActivatingCampaign(null)
         },
       }
     )

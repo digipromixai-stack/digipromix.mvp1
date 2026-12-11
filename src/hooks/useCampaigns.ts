@@ -32,52 +32,84 @@ async function callEdgeFunction(fnName: string, body: Record<string, unknown>) {
       body: JSON.stringify(body),
     }
   )
-  const data = await res.json()
-  if (!res.ok && !data.success) throw new Error(data.error ?? data.message ?? `${fnName} failed`)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || data.success === false) {
+    throw new Error(data.error ?? data.message ?? `${fnName} failed (${res.status})`)
+  }
   return data
+}
+
+export interface CampaignStatusResult {
+  meta_status?: string | null
+  meta_effective_status?: string | null
+  message?: string
 }
 
 export function useUpdateCampaignStatus() {
   const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ id, status, googleCampaignId, metaCampaignId }: {
-      id: string
-      status: CampaignStatus
-      googleCampaignId?: string | null
-      metaCampaignId?: string | null
-    }) => {
-      // 'completed' is treated as a final pause: stop ads on platforms, then mark DB as completed.
-      // 'paused' → pause on platforms. 'active' → enable on platforms. 'draft' → DB only.
+  return useMutation<CampaignStatusResult, Error, {
+    id: string
+    status: CampaignStatus
+    googleCampaignId?: string | null
+    metaCampaignId?: string | null
+  }>({
+    mutationFn: async ({ id, status, googleCampaignId, metaCampaignId }) => {
       const platformAction =
-        status === 'active'                          ? 'enable'
-        : (status === 'paused' || status === 'completed') ? 'pause'
-        : null
+        status === 'active'
+          ? 'enable'
+          : (status === 'paused' || status === 'completed')
+            ? 'pause'
+            : null
 
       if (platformAction) {
-        // Sync to Google Ads if linked
+        let metaResult: CampaignStatusResult = {}
+
+        if (!googleCampaignId && !metaCampaignId) {
+          // Never mark an unposted campaign Active/Paused on ad platforms without a real link
+          if (status === 'completed') {
+            const { error } = await supabase.from('campaigns').update({ status: 'completed' }).eq('id', id)
+            if (error) throw error
+            return { message: 'Campaign marked as completed' }
+          }
+          throw new Error(
+            'This campaign is not linked to Meta Ads or Google Ads yet. Post it to an ad platform first.',
+          )
+        }
+
         if (googleCampaignId) {
           await callEdgeFunction('manage-google-ads-campaign', { campaign_id: id, action: platformAction })
         }
-        // Sync to Meta if linked
         if (metaCampaignId) {
-          await callEdgeFunction('manage-meta-campaign', { campaign_id: id, action: platformAction })
+          try {
+            metaResult = await callEdgeFunction('manage-meta-campaign', { campaign_id: id, action: platformAction })
+          } catch (err) {
+            // Ensure cache reloads any updated meta_error / status from DB even when Meta rejects
+            qc.invalidateQueries({ queryKey: ['campaigns'] })
+            throw err
+          }
         }
-        // For 'completed', the edge functions set DB to 'paused' — overwrite to 'completed' here.
-        // For 'paused'/'active', the edge functions already set the correct DB status.
+
         if (status === 'completed') {
           const { error } = await supabase.from('campaigns').update({ status: 'completed' }).eq('id', id)
           if (error) throw error
-        } else if (!googleCampaignId && !metaCampaignId) {
-          // No ad platform linked — DB-only update
-          const { error } = await supabase.from('campaigns').update({ status }).eq('id', id)
-          if (error) throw error
         }
-        return
+
+        return metaResult
       }
 
-      // 'draft' or other DB-only states
       const { error } = await supabase.from('campaigns').update({ status }).eq('id', id)
       if (error) throw error
+      return {}
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['campaigns'] }),
+  })
+}
+
+export function useSyncMetaCampaignStatus() {
+  const qc = useQueryClient()
+  return useMutation<CampaignStatusResult, Error, string>({
+    mutationFn: async (campaignId) => {
+      return callEdgeFunction('manage-meta-campaign', { campaign_id: campaignId, action: 'sync_status' })
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['campaigns'] }),
   })
@@ -92,7 +124,6 @@ export function useUpdateCampaignBudget() {
       metaCampaignId?: string | null
       googleCampaignId?: string | null
     }) => {
-      // If linked to Meta, sync budget there first (it also updates DB on success)
       if (metaCampaignId) {
         await callEdgeFunction('manage-meta-campaign', {
           campaign_id: id,
@@ -101,9 +132,7 @@ export function useUpdateCampaignBudget() {
         })
         return
       }
-      // If linked to Google (future), add similar call here
 
-      // DB-only update for unlinked campaigns
       const { error } = await supabase
         .from('campaigns')
         .update({ daily_budget })

@@ -91,6 +91,7 @@ export async function deleteLocalMetaData(admin: SupabaseClient, userId: string)
         meta_campaign_id: null,
         meta_adset_id: null,
         meta_ad_id: null,
+        meta_effective_status: null,
         meta_error: null,
         channels: filteredChannels,
       })

@@ -4,7 +4,7 @@ import {
   ArrowLeft, RefreshCw, Play, Pause, Trash2, Rocket, Globe,
   Search, Link2, Copy, ExternalLink, Target, Users, AlertTriangle, CheckCircle2,
 } from 'lucide-react'
-import { useCampaigns, useUpdateCampaignStatus, useDeleteCampaign, useUpdateCampaignBudget } from '../hooks/useCampaigns'
+import { useCampaigns, useUpdateCampaignStatus, useSyncMetaCampaignStatus, useDeleteCampaign, useUpdateCampaignBudget } from '../hooks/useCampaigns'
 import { useCampaignMetrics, useRefreshCampaignMetrics } from '../hooks/useCampaignMetrics'
 import { useMetaIntegration, useCampaignCurrencySymbol } from '../hooks/useAdIntegrations'
 import { CampaignModal } from '../components/campaigns/CampaignModal'
@@ -42,6 +42,7 @@ export function CampaignDetailPage() {
   const sym = useCampaignCurrencySymbol(campaign ?? {})
   const { data: metrics, isLoading: metricsLoading } = useCampaignMetrics(campaign?.id)
   const { mutate: refreshMetrics, isPending: refreshing } = useRefreshCampaignMetrics()
+  const { mutate: syncMetaStatus, isPending: syncingMetaStatus } = useSyncMetaCampaignStatus()
   const { mutate: updateStatus, isPending: updatingStatus } = useUpdateCampaignStatus()
   const { mutate: deleteCampaign, isPending: deleting } = useDeleteCampaign()
   const { mutate: updateBudget, isPending: savingBudget } = useUpdateCampaignBudget()
@@ -50,6 +51,8 @@ export function CampaignDetailPage() {
   const [continueOpen, setContinueOpen] = useState(false)
   const [editingBudget, setEditingBudget] = useState(false)
   const [budgetVal, setBudgetVal] = useState('')
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null)
+  const [activationError, setActivationError] = useState<string | null>(null)
 
   if (isLoading) {
     return (
@@ -78,6 +81,11 @@ export function CampaignDetailPage() {
   const isMeta = !!campaign.meta_campaign_id
   const isGoogle = !!campaign.google_campaign_id
   const platformLabel = [isMeta && 'Meta Ads', isGoogle && 'Google Ads'].filter(Boolean).join(' + ') || 'Meta Ads'
+  const actNumericId = metaIntegration?.account_id?.replace(/^act_/, '') ?? ''
+  const adsManagerUrl = campaign.meta_campaign_id
+    ? `https://adsmanager.facebook.com/adsmanager/manage/campaigns?${actNumericId ? `act=${encodeURIComponent(actNumericId)}&` : ''}selected_campaign_ids=${encodeURIComponent(campaign.meta_campaign_id)}`
+    : null
+  const anyRefreshing = refreshing || syncingMetaStatus
 
   const locationSummary = campaign.target_city
     ? `${campaign.target_city} (+${campaign.target_radius_km ?? 25} km, ${campaign.target_country ?? 'DE'})`
@@ -86,16 +94,26 @@ export function CampaignDetailPage() {
   const objectiveSummary = OBJECTIVE_LABELS[campaign.meta_objective ?? 'OUTCOME_TRAFFIC'] ?? campaign.meta_objective ?? 'Traffic (Link Clicks)'
 
   const handleRefresh = () => {
+    setActivationError(null)
+    if (isMeta) {
+      syncMetaStatus(campaign.id, {
+        onError: (e) => toast(`Meta status sync failed: ${(e as Error).message}`, 'error'),
+      })
+    }
     refreshMetrics(campaign.id, {
-      onSuccess: (r) => toast(
-        r.metrics_ingested ? `Insights refreshed from ${platformLabel}` : `${platformLabel} returned no delivery data yet`,
-        r.metrics_ingested ? 'success' : 'info',
-      ),
+      onSuccess: (r) => {
+        setLastCheckedAt(new Date().toISOString())
+        toast(
+          r.metrics_ingested ? `Insights & status refreshed from ${platformLabel}` : `${platformLabel} checked — no delivery data yet`,
+          r.metrics_ingested ? 'success' : 'info',
+        )
+      },
       onError: (e) => toast(`Refresh failed: ${(e as Error).message}`, 'error'),
     })
   }
 
   const handleActivate = () => {
+    setActivationError(null)
     updateStatus(
       {
         id: campaign.id,
@@ -104,16 +122,26 @@ export function CampaignDetailPage() {
         googleCampaignId: campaign.google_campaign_id,
       },
       {
-        onSuccess: () => {
-          toast('Campaign activated and running', 'success')
+        onSuccess: (res) => {
+          const eff = res?.meta_effective_status
+          toast(
+            eff ? `Campaign activated on Meta (effective status: ${eff})` : 'Campaign activated and running',
+            'success',
+          )
           setGoLiveOpen(false)
         },
-        onError: (e) => toast(`Activation failed: ${(e as Error).message}`, 'error'),
+        onError: (e) => {
+          const msg = (e as Error).message
+          setActivationError(msg)
+          setGoLiveOpen(false)
+          toast(`Activation failed: ${msg}`, 'error')
+        },
       },
     )
   }
 
   const handlePause = () => {
+    setActivationError(null)
     updateStatus(
       {
         id: campaign.id,
@@ -122,8 +150,15 @@ export function CampaignDetailPage() {
         googleCampaignId: campaign.google_campaign_id,
       },
       {
-        onSuccess: () => toast('Campaign paused', 'success'),
-        onError: (e) => toast(`Pause failed: ${(e as Error).message}`, 'error'),
+        onSuccess: (res) => {
+          const eff = res?.meta_effective_status
+          toast(eff ? `Campaign paused on Meta (${eff})` : 'Campaign paused', 'success')
+        },
+        onError: (e) => {
+          const msg = (e as Error).message
+          setActivationError(msg)
+          toast(`Pause failed: ${msg}`, 'error')
+        },
       },
     )
   }
@@ -159,9 +194,14 @@ export function CampaignDetailPage() {
               Continue &amp; Post
             </Button>
           )}
-          {campaign.status === 'paused' && (
+          {campaign.status === 'paused' && (isMeta || isGoogle) && (
             <Button size="sm" onClick={() => setGoLiveOpen(true)} disabled={updatingStatus}>
               <Play size={13} className="mr-1.5" /> Activate
+            </Button>
+          )}
+          {campaign.status === 'paused' && !isMeta && !isGoogle && (
+            <Button size="sm" onClick={() => setContinueOpen(true)}>
+              Continue &amp; Post to Meta
             </Button>
           )}
           {campaign.status === 'active' && (
@@ -188,6 +228,11 @@ export function CampaignDetailPage() {
                 <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${badge.cls}`}>
                   {badge.label}
                 </span>
+                {campaign.meta_campaign_id && campaign.meta_effective_status && (
+                  <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant border border-border-subtle">
+                    Meta effective status: {campaign.meta_effective_status}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-on-surface-variant mt-1">
                 {campaign.competitor_name
@@ -213,10 +258,10 @@ export function CampaignDetailPage() {
           </div>
         </div>
 
-        {campaign.meta_error && (
+        {(activationError || campaign.meta_error) && (
           <div className="flex items-start gap-2 p-3 rounded-xl bg-red-tint border border-danger/20 text-xs text-danger">
             <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-            <span>{campaign.meta_error}</span>
+            <span>{activationError || campaign.meta_error}</span>
           </div>
         )}
       </div>
@@ -231,16 +276,20 @@ export function CampaignDetailPage() {
               <span className="text-xs text-on-surface-variant">
                 Last updated:{' '}
                 <span className="font-medium text-on-surface">
-                  {metrics?.last_updated ? timeAgo(metrics.last_updated) : 'Not fetched yet'}
+                  {metrics?.last_updated
+                    ? timeAgo(metrics.last_updated)
+                    : lastCheckedAt
+                      ? `Checked ${timeAgo(lastCheckedAt)} (0 delivery rows yet)`
+                      : 'Not fetched yet'}
                 </span>
               </span>
             </div>
           </div>
 
           {(isMeta || isGoogle) && (
-            <Button size="sm" variant="secondary" onClick={handleRefresh} disabled={refreshing}>
-              <RefreshCw size={13} className={`mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
-              {refreshing ? 'Refreshing…' : 'Refresh'}
+            <Button size="sm" variant="secondary" onClick={handleRefresh} disabled={anyRefreshing}>
+              <RefreshCw size={13} className={`mr-1.5 ${anyRefreshing ? 'animate-spin' : ''}`} />
+              {anyRefreshing ? 'Refreshing…' : 'Refresh'}
             </Button>
           )}
         </div>
@@ -352,10 +401,30 @@ export function CampaignDetailPage() {
               <dd className="font-medium text-on-surface text-right">{ageSummary}</dd>
             </div>
             {campaign.meta_campaign_id && (
-              <div className="flex justify-between gap-4">
-                <dt className="text-on-surface-variant">Meta Campaign ID</dt>
-                <dd className="font-mono text-xs text-on-surface text-right">{campaign.meta_campaign_id}</dd>
-              </div>
+              <>
+                <div className="flex justify-between gap-4 border-b border-border-subtle pb-2">
+                  <dt className="text-on-surface-variant">Meta Campaign ID</dt>
+                  <dd className="flex items-center gap-2 font-mono text-xs text-on-surface text-right">
+                    <span>{campaign.meta_campaign_id}</span>
+                    {adsManagerUrl && (
+                      <a
+                        href={adsManagerUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-sans text-xs font-semibold text-primary hover:underline"
+                      >
+                        Ads Manager <ExternalLink size={11} />
+                      </a>
+                    )}
+                  </dd>
+                </div>
+                {campaign.meta_effective_status && (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-on-surface-variant">Meta Effective Status</dt>
+                    <dd className="font-mono text-xs font-semibold text-on-surface text-right">{campaign.meta_effective_status}</dd>
+                  </div>
+                )}
+              </>
             )}
           </dl>
         </div>

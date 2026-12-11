@@ -290,6 +290,66 @@ Deno.serve(async (req) => {
       }
 
       if (error) return json({ error: error.message ?? 'Failed to save integration' }, 500)
+
+      // Best-effort: if the user previously disconnected and now reconnects this
+      // ad account, re-link any DigiPromix campaigns found via utm_campaign=<id>.
+      try {
+        const { data: unlinked } = await admin
+          .from('campaigns')
+          .select('id, channels')
+          .eq('user_id', user.id)
+          .is('meta_campaign_id', null)
+
+        if (unlinked && unlinked.length > 0) {
+          const unlinkedMap = new Map(unlinked.map(c => [String(c.id), c]))
+          const adsRes = await graphGet(
+            `/${account_id}/ads?fields=id,campaign_id,adset_id,effective_status,campaign{id,status,effective_status,created_time},creative{url_tags}&limit=100`,
+            access_token,
+          )
+          const ads = (adsRes?.data as Array<{
+            id?: string
+            campaign_id?: string
+            adset_id?: string
+            effective_status?: string
+            campaign?: { id?: string; status?: string; effective_status?: string; created_time?: string }
+            creative?: { url_tags?: string }
+          }> | undefined) ?? []
+
+          // Sort newest Meta campaign first so latest launch wins if duplicates exist
+          ads.sort((a, b) =>
+            String(b.campaign?.created_time ?? '').localeCompare(String(a.campaign?.created_time ?? '')),
+          )
+
+          const matched = new Set<string>()
+          for (const ad of ads) {
+            const tags = ad.creative?.url_tags ?? ''
+            const utm = new URLSearchParams(tags).get('utm_campaign')
+            if (!utm || matched.has(utm)) continue
+            const local = unlinkedMap.get(utm)
+            const metaCampId = ad.campaign?.id ?? ad.campaign_id
+            if (!local || !metaCampId) continue
+            matched.add(utm)
+
+            const prevChannels = Array.isArray(local.channels) ? (local.channels as string[]) : []
+            const channels = prevChannels.includes('meta') ? prevChannels : [...prevChannels, 'meta']
+            const isActive = ad.campaign?.status === 'ACTIVE' && ad.effective_status === 'ACTIVE'
+            await admin
+              .from('campaigns')
+              .update({
+                meta_campaign_id: metaCampId,
+                meta_adset_id: ad.adset_id ?? null,
+                meta_ad_id: ad.id ?? null,
+                status: isActive ? 'active' : 'paused',
+                meta_effective_status: ad.effective_status ?? ad.campaign?.effective_status ?? null,
+                channels,
+              })
+              .eq('id', utm)
+          }
+        }
+      } catch (relinkErr) {
+        console.warn('Non-fatal Meta campaign relink error:', relinkErr)
+      }
+
       return json({ success: true, currency: acctCurrency })
     }
 
