@@ -20,6 +20,7 @@ const CORS = {
 }
 import { META_GRAPH as GRAPH, DEFAULT_COUNTRIES, DEFAULT_AGE_MIN, DEFAULT_AGE_MAX } from '../_shared/config.ts'
 import { checkAdCopy, adCopyErrorMessage } from '../_shared/adCopyCheck.ts'
+import { isEuDsaTarget, normalizeDsaValue, resolveDsaDefaults, saveDsaPerAccount } from '../_shared/metaDsa.ts'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -41,7 +42,7 @@ interface MetaErrorBody {
 }
 
 function formatMetaError(err: MetaErrorBody | undefined): { msg: string; tokenExpired: boolean; pendingAction: boolean; detail: string } {
-  if (!err) return { msg: 'Unknown Meta error', tokenExpired: false, pendingAction: false, detail: '' }
+  if (!err) return { msg: 'Meta could not complete this request. Please try again.', tokenExpired: false, pendingAction: false, detail: '' }
   const tokenExpired = err.code === 190 || err.code === 102 || err.code === 463
   // code 31 = "pending action required" — Meta has flagged the ad account
   // and requires the owner to verify it manually in Ads Manager. No code fix
@@ -50,11 +51,17 @@ function formatMetaError(err: MetaErrorBody | undefined): { msg: string; tokenEx
   // create any campaign (even PAUSED) until one is added in Billing.
   const paymentRequired = err.error_subcode === 1359188
   const pendingAction = err.code === 31 || err.error_subcode === 3858385 || paymentRequired
+  const rawCombined = `${err.message ?? ''} ${err.error_user_title ?? ''} ${err.error_user_msg ?? ''} ${JSON.stringify(err.error_data ?? '')}`
+  const isDsaError =
+    err.error_subcode === 3858081 ||
+    /dsa_beneficiary|dsa_payor|no advertiser indicated/i.test(rawCombined)
   // Prefer the user-friendly Meta-provided messages when available
   const userMsg = err.error_user_msg ?? err.error_user_title
   let msg: string
   if (tokenExpired) {
     msg = 'Meta access token expired. Please reconnect your Meta account in Settings.'
+  } else if (isDsaError) {
+    msg = 'Meta needs the advertiser and payer name for ads shown in the EU.'
   } else if (paymentRequired) {
     msg = 'Meta requires a payment method on this ad account before it will create campaigns, even paused ones. Add one in Meta Billing & payments — nothing is charged while the campaign stays paused.'
   } else if (pendingAction) {
@@ -62,7 +69,7 @@ function formatMetaError(err: MetaErrorBody | undefined): { msg: string; tokenEx
     // just prepend a one-line action so the user knows where to go.
     msg = `Verify your account in Meta Ads Manager to continue: ${userMsg ?? err.message ?? ''}`.trim()
   } else {
-    msg = userMsg ?? err.message ?? 'Unknown Meta error'
+    msg = userMsg || 'Meta rejected the campaign settings. Please check your ad details and try again.'
   }
   const detail = [
     err.code        ? `code=${err.code}`              : null,
@@ -95,6 +102,31 @@ async function metaGet(path: string, token: string) {
   })
   const body = await res.json().catch(() => ({}))
   return body as Record<string, unknown> & { error?: MetaErrorBody }
+}
+
+async function metaDelete(path: string, token: string) {
+  const res = await fetch(`${GRAPH}${path}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return res.json().catch(() => ({}))
+}
+
+async function cleanupMetaObjects({
+  metaCampaignId,
+  adSetId,
+  token,
+}: {
+  metaCampaignId?: string | null
+  adSetId?: string | null
+  token: string
+}) {
+  try {
+    if (adSetId) await metaDelete(`/${adSetId}`, token).catch(() => null)
+    if (metaCampaignId) await metaDelete(`/${metaCampaignId}`, token).catch(() => null)
+  } catch (e) {
+    console.warn('Meta orphan cleanup warning:', e)
+  }
 }
 
 // ── Validation ──────────────────────────────────────────────────────────────
@@ -204,11 +236,12 @@ Deno.serve(async (req) => {
     const {
       campaign_id, daily_budget_usd, landing_page_url, image_url,
       existing_post_id, target_countries, target_city, target_radius_km,
-      age_min, age_max, objective,
+      age_min, age_max, objective, dsa_beneficiary, dsa_payor,
     } = reqBody as {
       campaign_id?: string; daily_budget_usd?: number; landing_page_url?: string; image_url?: string
       existing_post_id?: string; target_countries?: string[]; target_city?: string; target_radius_km?: number
       age_min?: number; age_max?: number; objective?: string
+      dsa_beneficiary?: string; dsa_payor?: string
     }
     if (!campaign_id) return json({ error: 'campaign_id required' }, 400)
     const existingPostId = typeof existing_post_id === 'string' && existing_post_id.trim()
@@ -293,8 +326,8 @@ Deno.serve(async (req) => {
         await admin.from('ad_integrations').update({ is_active: false })
           .eq('user_id', user.id).eq('platform', 'meta')
       }
-      await admin.from('campaigns').update({ meta_error: `${msg} (${detail})`, status: 'failed' }).eq('id', campaign_id)
-      return json({ error: msg, detail }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
+      await admin.from('campaigns').update({ meta_error: msg, status: 'failed' }).eq('id', campaign_id)
+      return json({ error: msg }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
     }
     const currency: string = (acctInfo.currency as string) ?? 'USD'
 
@@ -333,6 +366,30 @@ Deno.serve(async (req) => {
       return json({ error: msg }, 400)
     }
 
+    // ── Resolve EU DSA beneficiary & payor before creating any Meta objects ──
+    const needsEuDsa = isEuDsaTarget(targetCountries)
+    let resolvedDsaBeneficiary = normalizeDsaValue(dsa_beneficiary)
+    let resolvedDsaPayor = normalizeDsaValue(dsa_payor)
+    if (needsEuDsa && (!resolvedDsaBeneficiary || !resolvedDsaPayor)) {
+      const defaults = await resolveDsaDefaults({ admin, userId: user.id, accountId, token })
+      if (!resolvedDsaBeneficiary) resolvedDsaBeneficiary = defaults.beneficiary
+      if (!resolvedDsaPayor) resolvedDsaPayor = defaults.payor
+    }
+    if (needsEuDsa && (!resolvedDsaBeneficiary || !resolvedDsaPayor)) {
+      const msg = 'Meta needs the advertiser and payer name for ads shown in the EU.'
+      await admin.from('campaigns').update({ meta_error: msg, status: 'failed' }).eq('id', campaign_id)
+      return json({ error: msg }, 400)
+    }
+    if (resolvedDsaBeneficiary && resolvedDsaPayor) {
+      await saveDsaPerAccount({
+        admin,
+        userId: user.id,
+        accountId,
+        beneficiary: resolvedDsaBeneficiary,
+        payor: resolvedDsaPayor,
+      })
+    }
+
     // ── 1. Create Campaign with CBO (Campaign Budget Optimization) ───────
     const metaCampaign = await metaPost(`/${accountId}/campaigns`, token, {
       name:                              campaign.campaign_name,
@@ -357,8 +414,8 @@ Deno.serve(async (req) => {
         await admin.from('ad_integrations').update({ is_active: false })
           .eq('user_id', user.id).eq('platform', 'meta')
       }
-      await admin.from('campaigns').update({ meta_error: `${finalMsg} (${detail})`, status: 'failed' }).eq('id', campaign_id)
-      return json({ error: finalMsg, detail, currency, min_daily: minDailyWhole }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
+      await admin.from('campaigns').update({ meta_error: finalMsg, status: 'failed' }).eq('id', campaign_id)
+      return json({ error: finalMsg, currency, min_daily: minDailyWhole }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
     }
 
     const metaCampaignId = metaCampaign.id!
@@ -368,14 +425,22 @@ Deno.serve(async (req) => {
     if (targetCityRaw) {
       try {
         const ccParam = targetCountries[0] ? `&country_code=${encodeURIComponent(targetCountries[0])}` : ''
-        const geoSearch = await metaGet(
-          `/search?type=adgeolocation&location_types=${encodeURIComponent(JSON.stringify(['city']))}&q=${encodeURIComponent(targetCityRaw)}${ccParam}`,
-          token,
-        )
-        const cityList = (geoSearch as { data?: Array<{ key?: string; name?: string }> }).data ?? []
-        if (cityList[0]?.key) {
-          geoLocations = {
-            cities: [{ key: cityList[0].key, radius: targetRadiusKm, distance_unit: 'kilometer' }],
+        const cityCandidates = [targetCityRaw]
+        if (targetCityRaw.includes(',')) {
+          const shortCity = targetCityRaw.split(',')[0].trim()
+          if (shortCity && !cityCandidates.includes(shortCity)) cityCandidates.push(shortCity)
+        }
+        for (const candidate of cityCandidates) {
+          const geoSearch = await metaGet(
+            `/search?type=adgeolocation&location_types=${encodeURIComponent(JSON.stringify(['city']))}&q=${encodeURIComponent(candidate)}${ccParam}`,
+            token,
+          )
+          const cityList = (geoSearch as { data?: Array<{ key?: string; name?: string }> }).data ?? []
+          if (cityList[0]?.key) {
+            geoLocations = {
+              cities: [{ key: cityList[0].key, radius: targetRadiusKm, distance_unit: 'kilometer' }],
+            }
+            break
           }
         }
       } catch (e) {
@@ -405,22 +470,29 @@ Deno.serve(async (req) => {
     if (optimizationGoal === 'LINK_CLICKS') {
       adSetPayload.destination_type = 'WEBSITE'
     }
+    if (needsEuDsa) {
+      adSetPayload.dsa_beneficiary = resolvedDsaBeneficiary
+      adSetPayload.dsa_payor = resolvedDsaPayor
+    }
 
     const adSet = await metaPost(`/${accountId}/adsets`, token, adSetPayload)
 
     if (adSet.error) {
       const { msg, tokenExpired, pendingAction, detail } = formatMetaError(adSet.error)
       console.error('Meta adset create failed:', detail, adSet.error)
+      await cleanupMetaObjects({ metaCampaignId, token })
       if (tokenExpired) {
         await admin.from('ad_integrations').update({ is_active: false })
           .eq('user_id', user.id).eq('platform', 'meta')
       }
       await admin.from('campaigns').update({
-        meta_campaign_id: metaCampaignId,
-        meta_error:       `${msg} (${detail})`,
+        meta_campaign_id: null,
+        meta_adset_id:    null,
+        meta_ad_id:       null,
+        meta_error:       msg,
         status:           'failed',
       }).eq('id', campaign_id)
-      return json({ error: msg, detail }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
+      return json({ error: msg }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
     }
 
     const adSetId = adSet.id!
@@ -470,23 +542,27 @@ Deno.serve(async (req) => {
     if (creative.error) {
       const { msg, tokenExpired, pendingAction, detail } = formatMetaError(creative.error)
       console.error('Meta creative create failed:', detail, creative.error)
+      await cleanupMetaObjects({ metaCampaignId, adSetId, token })
       // 2446496 = image processing failed (wrong format, too small)
       // 1487833 = image could not be downloaded (404, blocked, slow)
       let finalMsg = msg
       if (creative.error.error_subcode === 2446496 || creative.error.error_subcode === 1487833) {
         finalMsg = `Meta could not download or process the ad image (${resolvedImage}). Upload a public PNG/JPG at least 600×600px to your domain (e.g. /og-image.png) or pass image_url explicitly in the launch request.`
+      } else if (existingPostId && metaObjective === 'OUTCOME_TRAFFIC') {
+        finalMsg = 'This Facebook post does not have an external link, so Meta cannot promote it under the Traffic objective. Switch the objective to Engagement or Awareness, or choose "Create new ad".'
       }
       if (tokenExpired) {
         await admin.from('ad_integrations').update({ is_active: false })
           .eq('user_id', user.id).eq('platform', 'meta')
       }
       await admin.from('campaigns').update({
-        meta_campaign_id: metaCampaignId,
-        meta_adset_id:    adSetId,
-        meta_error:       `${finalMsg} (${detail})`,
+        meta_campaign_id: null,
+        meta_adset_id:    null,
+        meta_ad_id:       null,
+        meta_error:       finalMsg,
         status:           'failed',
       }).eq('id', campaign_id)
-      return json({ error: finalMsg, detail, image_used: resolvedImage }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
+      return json({ error: finalMsg }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
     }
 
     // ── 4. Create Ad ─────────────────────────────────────────────────────
@@ -500,17 +576,23 @@ Deno.serve(async (req) => {
     if (ad.error) {
       const { msg, tokenExpired, pendingAction, detail } = formatMetaError(ad.error)
       console.error('Meta ad create failed:', detail, ad.error)
+      await cleanupMetaObjects({ metaCampaignId, adSetId, token })
+      let finalMsg = msg
+      if (existingPostId && metaObjective === 'OUTCOME_TRAFFIC' && /link|url|destination|call_to_action|object_story_id|creative/i.test(detail)) {
+        finalMsg = 'This Facebook post does not have an external link, so Meta cannot promote it under the Traffic objective. Switch the objective to Engagement or Awareness, or choose "Create new ad".'
+      }
       if (tokenExpired) {
         await admin.from('ad_integrations').update({ is_active: false })
           .eq('user_id', user.id).eq('platform', 'meta')
       }
       await admin.from('campaigns').update({
-        meta_campaign_id: metaCampaignId,
-        meta_adset_id:    adSetId,
-        meta_error:       `${msg} (${detail})`,
+        meta_campaign_id: null,
+        meta_adset_id:    null,
+        meta_ad_id:       null,
+        meta_error:       finalMsg,
         status:           'failed',
       }).eq('id', campaign_id)
-      return json({ error: msg, detail }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
+      return json({ error: finalMsg }, tokenExpired ? 401 : (pendingAction ? 409 : 400))
     }
 
     // ── Save IDs & targeting back to our DB ──────────────────────────────
@@ -548,6 +630,6 @@ Deno.serve(async (req) => {
     })
   } catch (err) {
     console.error('launch-meta-campaign error:', err)
-    return json({ error: 'Internal server error', detail: String(err) }, 500)
+    return json({ error: 'Something went wrong while posting to Meta. Please try again.' }, 500)
   }
 })

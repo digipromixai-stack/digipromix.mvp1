@@ -352,35 +352,7 @@ export function SettingsPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <h2 className="text-sm font-semibold text-gray-900">WhatsApp Lead Alerts</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Get notified on WhatsApp the moment a new lead submits your landing page</p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <Input
-            label="WhatsApp number (international format)"
-            id="whatsapp_number"
-            type="tel"
-            placeholder="+49 170 0000000"
-            value={whatsappNumber}
-            onChange={(e) => setWhatsappNumber(e.target.value)}
-          />
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              className="rounded border-gray-300"
-              checked={whatsappAlerts}
-              onChange={(e) => setWhatsappAlerts(e.target.checked)}
-              disabled={!whatsappNumber.trim()}
-            />
-            <span className="text-sm text-gray-700">Enable WhatsApp lead alerts</span>
-          </label>
-          <Button onClick={() => updatePrefs.mutate()} loading={updatePrefs.isPending}>
-            Save WhatsApp settings
-          </Button>
-        </CardContent>
-      </Card>
+      {/* WhatsApp Lead Alerts card hidden while WhatsApp integration is postponed */}
 
       {/* ── Google Ads Conversion Tracking ───────────────────────────────────── */}
       <Card>

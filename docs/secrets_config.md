@@ -45,14 +45,17 @@ metadata:
 
 ---
 
-## Gmail (Email Alerts)
+## Transactional Email (Brevo + Gmail fallback)
 
 | Secret | Used by | Notes |
 |---|---|---|
-| `GMAIL_CLIENT_ID` | send-email-alert | OAuth client for Gmail API |
-| `GMAIL_CLIENT_SECRET` | send-email-alert | |
-| `GMAIL_REFRESH_TOKEN` | send-email-alert | Long-lived refresh token |
-| `GMAIL_FROM_ADDRESS` | send-email-alert | Sender email (e.g. alerts@digipromix.com) |
+| `BREVO_API_KEY` | submit-lead, send-email-alert, invite-team-member, export-workspace-data | Primary EU email provider (same account as Supabase Auth SMTP) |
+| `EMAIL_FROM_ADDRESS` | submit-lead, send-email-alert, invite-team-member, export-workspace-data | Verified sender on own domain (e.g. `no-reply@digipromix.com`) |
+| `EMAIL_FROM_NAME` | submit-lead, send-email-alert, invite-team-member, export-workspace-data | Optional sender display name (defaults to `DigiPromix AI`) |
+| `GMAIL_CLIENT_ID` | _shared/gmail.ts (legacy fallback) | OAuth client for Gmail API (only used if `BREVO_API_KEY` is unset) |
+| `GMAIL_CLIENT_SECRET` | _shared/gmail.ts (legacy fallback) | |
+| `GMAIL_REFRESH_TOKEN` | _shared/gmail.ts (legacy fallback) | Long-lived refresh token |
+| `GMAIL_FROM_ADDRESS` | _shared/gmail.ts (legacy fallback) | Legacy Gmail sender address |
 
 ---
 

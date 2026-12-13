@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { supabaseAdmin } from '../_shared/supabaseAdmin.ts'
-import { sendGmailEmail } from '../_shared/gmail.ts'
+import { sendEmail } from '../_shared/email.ts'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -17,7 +17,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS })
 
-  // Sender uses Gmail API directly — no third-party email service.
+  // Sender uses Brevo (own domain, e.g. no-reply@digipromix.com) with Gmail fallback if BREVO_API_KEY is unset.
   const APP_URL = Deno.env.get('APP_URL') ?? 'https://www.digipromix.com'
 
   const { data: pendingAlerts, error } = await supabaseAdmin
@@ -100,7 +100,7 @@ Deno.serve(async (req) => {
 </html>`
 
     try {
-      await sendGmailEmail({
+      await sendEmail({
         to:       userEmail,
         subject:  `Alert: ${change.title}`,
         html,
@@ -110,7 +110,7 @@ Deno.serve(async (req) => {
       return 'sent'
     } catch (err) {
       await supabaseAdmin.from('alerts').update({ status: 'failed' }).eq('id', alert.id)
-      console.error(`[email] Gmail send failed for alert ${alert.id}:`, err instanceof Error ? err.message : err)
+      console.error(`[email] Send failed for alert ${alert.id}:`, err instanceof Error ? err.message : err)
       throw err
     }
   }))

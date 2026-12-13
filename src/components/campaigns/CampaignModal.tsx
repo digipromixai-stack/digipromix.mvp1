@@ -11,7 +11,7 @@ import { Button } from '../ui/Button'
 import { invokeFunction, supabase } from '../../lib/supabase'
 import { formatDecimal } from '../../lib/utils'
 import { useQueryClient } from '@tanstack/react-query'
-import { useMetaIntegration, useGoogleAdsIntegration, minDailyForCurrency } from '../../hooks/useAdIntegrations'
+import { useMetaIntegration, useGoogleAdsIntegration, minDailyForCurrency, currencySymbol } from '../../hooks/useAdIntegrations'
 import { useClients } from '../../hooks/useClients'
 import { useProfile, isProfileComplete } from '../../hooks/useProfile'
 import { useAuth } from '../../contexts/AuthContext'
@@ -71,6 +71,33 @@ const META_OBJECTIVES = [
   { id: 'OUTCOME_AWARENESS',  label: 'Awareness — Reach people in your local area' },
   { id: 'OUTCOME_ENGAGEMENT', label: 'Engagement — Promote Page post interaction' },
 ]
+
+const EU_DSA_COUNTRIES = new Set([
+  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR',
+  'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL',
+  'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'IS', 'LI', 'NO',
+])
+
+type PagePostItem = {
+  id: string
+  message?: string
+  created_time?: string
+  full_picture?: string
+  permalink_url?: string
+  status_type?: string
+  attachments?: { data?: Array<{ type?: string; url?: string; unshimmed_url?: string }> }
+}
+
+function postHasExternalLink(post: PagePostItem | undefined): boolean {
+  if (!post) return false
+  if (post.status_type === 'shared_story') return true
+  const atts = post.attachments?.data ?? []
+  return atts.some((a) => {
+    if (a.type === 'share') return true
+    const u = a.unshimmed_url || a.url || ''
+    return /^https?:\/\//i.test(u) && !/^https?:\/\/(www\.)?facebook\.com\//i.test(u)
+  })
+}
 
 function inferCountryFromWebsite(websiteUrl: string | null | undefined): string {
   if (!websiteUrl) return 'DE'
@@ -242,11 +269,19 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
   const [managedBusinessName, setManagedBusinessName] = useState('')
   // Meta "Use an existing post" state
   const [postMode, setPostMode]             = useState<'new' | 'existing'>('new')
-  const [pagePosts, setPagePosts]           = useState<Array<{ id: string; message?: string; created_time?: string; full_picture?: string; permalink_url?: string }>>([])
+  const [pagePosts, setPagePosts]           = useState<PagePostItem[]>([])
   const [pagePicture, setPagePicture]       = useState<string | null>(null)
   const [loadingPosts, setLoadingPosts]     = useState(false)
   const [postsError, setPostsError]         = useState<string | null>(null)
   const [selectedPostId, setSelectedPostId] = useState('')
+  // Meta EU DSA beneficiary & payer (saved per ad account)
+  const [dsaBeneficiary, setDsaBeneficiary]           = useState('')
+  const [dsaPayor, setDsaPayor]                       = useState('')
+  const [dsaLoading, setDsaLoading]                   = useState(false)
+  const [dsaEditing, setDsaEditing]                   = useState(false)
+  const [dsaSaving, setDsaSaving]                     = useState(false)
+  const [dsaDraftBeneficiary, setDsaDraftBeneficiary] = useState('')
+  const [dsaDraftPayor, setDsaDraftPayor]             = useState('')
   // Editable Meta targeting & objective (Item 3)
   const [targetCity, setTargetCity]         = useState(initialCampaign?.target_city ?? '')
   const [targetCountry, setTargetCountry]   = useState(initialCampaign?.target_country ?? 'DE')
@@ -301,6 +336,76 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialCampaign?.id, metaReady, googleReady])
 
+  // Prefill Meta DSA beneficiary & payer per ad account
+  useEffect(() => {
+    if (!open || !metaReady || !metaIntegration?.account_id) return
+    const accountId = metaIntegration.account_id
+    const cacheKey = `digipromix_dsa_${accountId}`
+    let cached: { beneficiary?: string; payor?: string } | null = null
+    try {
+      const raw = localStorage.getItem(cacheKey)
+      if (raw) cached = JSON.parse(raw) as { beneficiary?: string; payor?: string }
+    } catch { /* ignore storage errors */ }
+
+    const profileBiz = profile?.business_name?.trim() ?? ''
+    if (cached?.beneficiary || cached?.payor) {
+      setDsaBeneficiary(cached.beneficiary ?? profileBiz)
+      setDsaPayor(cached.payor ?? profileBiz)
+    } else if (profileBiz) {
+      setDsaBeneficiary(prev => prev || profileBiz)
+      setDsaPayor(prev => prev || profileBiz)
+    }
+
+    let cancelled = false
+    setDsaLoading(true)
+    invokeFunction<{ beneficiary?: string; payor?: string }>('meta-oauth', { action: 'dsa_defaults' })
+      .then(({ data }) => {
+        if (cancelled) return
+        const b = data?.beneficiary?.trim() || cached?.beneficiary?.trim() || profileBiz
+        const p = data?.payor?.trim() || cached?.payor?.trim() || profileBiz
+        setDsaBeneficiary(b)
+        setDsaPayor(p)
+        if (b && p) {
+          try { localStorage.setItem(cacheKey, JSON.stringify({ beneficiary: b, payor: p })) } catch { /* ignore */ }
+        }
+      })
+      .catch(() => { /* keep fallback */ })
+      .finally(() => { if (!cancelled) setDsaLoading(false) })
+
+    return () => { cancelled = true }
+  }, [open, metaReady, metaIntegration?.account_id, profile?.business_name])
+
+  const saveDsaDetails = async () => {
+    const b = dsaDraftBeneficiary.trim().slice(0, 512)
+    const p = dsaDraftPayor.trim().slice(0, 512)
+    if (!b || !p) {
+      setError('Meta needs the advertiser and payer name for ads shown in the EU.')
+      return
+    }
+    setDsaSaving(true)
+    setError(null)
+    try {
+      if (metaIntegration?.account_id) {
+        try {
+          localStorage.setItem(`digipromix_dsa_${metaIntegration.account_id}`, JSON.stringify({ beneficiary: b, payor: p }))
+        } catch { /* ignore */ }
+        await invokeFunction('meta-oauth', {
+          action: 'save_dsa',
+          account_id: metaIntegration.account_id,
+          dsa_beneficiary: b,
+          dsa_payor: p,
+        })
+      }
+      setDsaBeneficiary(b)
+      setDsaPayor(p)
+      setDsaEditing(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save advertiser details.')
+    } finally {
+      setDsaSaving(false)
+    }
+  }
+
   const loadPagePosts = async () => {
     if (!metaIntegration?.page_id) return
     setLoadingPosts(true)
@@ -308,7 +413,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
     try {
       const { data, error: fnErr } = await invokeFunction<{
         page_picture?: string | null
-        posts?: Array<{ id: string; message?: string; created_time?: string; full_picture?: string; permalink_url?: string }>
+        posts?: PagePostItem[]
       }>('meta-oauth', { action: 'page_posts', page_id: metaIntegration.page_id })
       if (fnErr) throw fnErr
       if (data?.page_picture) setPagePicture(data.page_picture)
@@ -425,6 +530,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
     setTopic(''); setAudience('')
     setEditing(false); setDraft(null); setEditSaved(false)
     setPostMode('new'); setSelectedPostId(''); setPostsError(null)
+    setDsaEditing(false)
     setReviewedAdText(false); setConfirmCloseOpen(false)
     setLaunchModes({ meta: metaReady ? 'self' : 'managed', google: googleReady ? 'self' : 'managed' })
     setManagedBusinessName('')
@@ -618,6 +724,32 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
       const parsedAgeMax = Math.min(65, Math.max(parsedAgeMin, Number(ageMax) || 65))
       const parsedCountry = (targetCountry || 'DE').trim().toUpperCase()
 
+      const effectiveDsaBeneficiary = (dsaEditing ? dsaDraftBeneficiary : dsaBeneficiary).trim().slice(0, 512)
+      const effectiveDsaPayor = (dsaEditing ? dsaDraftPayor : dsaPayor).trim().slice(0, 512)
+      if (metaWillLaunch && launchModes.meta === 'self' && EU_DSA_COUNTRIES.has(parsedCountry)) {
+        if (!effectiveDsaBeneficiary || !effectiveDsaPayor) {
+          setError('Meta needs the advertiser and payer name for ads shown in the EU.')
+          setDsaDraftBeneficiary(effectiveDsaBeneficiary)
+          setDsaDraftPayor(effectiveDsaPayor)
+          setDsaEditing(true)
+          setPosting(false)
+          return
+        }
+        if (metaIntegration?.account_id) {
+          try {
+            localStorage.setItem(
+              `digipromix_dsa_${metaIntegration.account_id}`,
+              JSON.stringify({ beneficiary: effectiveDsaBeneficiary, payor: effectiveDsaPayor }),
+            )
+          } catch { /* ignore */ }
+        }
+        if (dsaEditing) {
+          setDsaBeneficiary(effectiveDsaBeneficiary)
+          setDsaPayor(effectiveDsaPayor)
+          setDsaEditing(false)
+        }
+      }
+
       let whatsappNumber: string | null = null
       if (businessId) {
         const { data: ap } = await supabase
@@ -682,6 +814,8 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
             age_min:          parsedAgeMin,
             age_max:          parsedAgeMax,
             objective:        metaObjective,
+            dsa_beneficiary:  effectiveDsaBeneficiary || undefined,
+            dsa_payor:        effectiveDsaPayor || undefined,
           }
         )
         if (launchErr) throw launchErr
@@ -895,7 +1029,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
               <div className="flex items-center gap-1.5 mb-2">
                 <Sparkles size={12} className="text-violet-600" />
                 <span className="text-[10px] font-bold uppercase tracking-wider text-secondary">
-                  AI Budget Prediction — 7-day outlook (@ {formatDecimal(Number(dailyBudget) || campaign.daily_budget || 10, 0)}/day)
+                  AI Budget Prediction — 7-day outlook (@ {formatDecimal(Number(dailyBudget) || campaign.daily_budget || 10, 0)} {currencySymbol(metaIntegration?.currency)}/day)
                 </span>
                 {campaign.confidence_score != null && (
                   <span className="ml-auto text-[10px] text-violet-600 font-semibold">
@@ -1399,6 +1533,95 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                           </div>
                         </div>
                       </div>
+
+                      {/* EU DSA Beneficiary & Payer */}
+                      {metaReady && launchModes.meta === 'self' && (
+                        <div className="pt-2 border-t border-gray-200 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-gray-600">
+                              EU Ad Transparency (DSA)
+                            </span>
+                            {!dsaEditing && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDsaDraftBeneficiary(dsaBeneficiary)
+                                  setDsaDraftPayor(dsaPayor)
+                                  setDsaEditing(true)
+                                }}
+                                className="text-[11px] text-primary underline font-medium"
+                              >
+                                Change
+                              </button>
+                            )}
+                          </div>
+                          {dsaEditing ? (
+                            <div className="space-y-2 bg-white border border-gray-200 rounded-lg p-2.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                                    Advertiser (beneficiary)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    maxLength={512}
+                                    value={dsaDraftBeneficiary}
+                                    onChange={e => setDsaDraftBeneficiary(e.target.value)}
+                                    placeholder="e.g. Glyco IT UG"
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-gray-500 mb-1">
+                                    Paid by (payer)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    maxLength={512}
+                                    value={dsaDraftPayor}
+                                    onChange={e => setDsaDraftPayor(e.target.value)}
+                                    placeholder="e.g. Glyco IT UG"
+                                    className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
+                                  />
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setDsaEditing(false)}
+                                  disabled={dsaSaving}
+                                  className="text-xs px-2.5 py-1 rounded-md border border-gray-200 text-gray-600 hover:bg-gray-50"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void saveDsaDetails()}
+                                  disabled={dsaSaving}
+                                  className="text-xs px-2.5 py-1 rounded-md bg-primary text-white font-semibold hover:opacity-90 disabled:opacity-50"
+                                >
+                                  {dsaSaving ? 'Saving…' : 'Save'}
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-gray-600 flex flex-wrap gap-x-4 gap-y-1">
+                              <span>
+                                Advertiser (beneficiary):{' '}
+                                <strong className="text-gray-800">
+                                  {dsaLoading && !dsaBeneficiary ? 'Loading…' : (dsaBeneficiary || 'Not set')}
+                                </strong>
+                              </span>
+                              <span>
+                                Paid by (payer):{' '}
+                                <strong className="text-gray-800">
+                                  {dsaLoading && !dsaPayor ? 'Loading…' : (dsaPayor || 'Not set')}
+                                </strong>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1570,8 +1793,10 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                       {(() => {
                         const chosen = pagePosts.find(p => p.id === selectedPostId)
                         if (!chosen) return null
+                        const missingLinkForTraffic =
+                          metaObjective === 'OUTCOME_TRAFFIC' && !postHasExternalLink(chosen)
                         return (
-                          <div className="space-y-1.5">
+                          <div className="space-y-2">
                             <p className="text-[11px] font-semibold text-gray-600">Selected post preview:</p>
                             <FacebookAdPreview
                               pageName={metaIntegration?.page_name ?? 'Facebook Page'}
@@ -1580,6 +1805,20 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                               imageUrl={chosen.full_picture ?? null}
                               linkUrl={chosen.permalink_url || undefined}
                             />
+                            {missingLinkForTraffic && (
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                                <span>
+                                  This photo/text post has no website link, so Meta usually rejects it under the <strong>Traffic</strong> objective.
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setMetaObjective('OUTCOME_ENGAGEMENT')}
+                                  className="shrink-0 font-semibold text-primary underline text-left sm:text-right"
+                                >
+                                  Switch to Engagement
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )
                       })()}
@@ -1850,6 +2089,11 @@ function LaunchModeChooser({
               <p className={`text-sm font-semibold ${mode === 'self' ? 'text-primary' : 'text-gray-800'}`}>
                 Connect my account
               </p>
+              {!isExpired && (
+                <span className="text-[9px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-1.5 py-0.5 rounded">
+                  Recommended
+                </span>
+              )}
               {connected && !isExpired && (
                 <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold bg-green-100 text-green-700 px-1.5 py-0.5 rounded-full">
                   <span className="w-1 h-1 rounded-full bg-green-500" /> Connected
@@ -1881,7 +2125,7 @@ function LaunchModeChooser({
           </div>
         </button>
 
-        {/* OPTION B — Let DigiPromix run it (Recommended) */}
+        {/* OPTION B — Let DigiPromix run it */}
         <button
           type="button"
           onClick={() => onChange('managed')}
@@ -1889,9 +2133,6 @@ function LaunchModeChooser({
             mode === 'managed' ? 'bg-secondary-container' : 'bg-white hover:bg-gray-50'
           }`}
         >
-          <span className="absolute top-2 right-2 text-[9px] font-bold uppercase tracking-wider bg-secondary text-white px-1.5 py-0.5 rounded">
-            ⭐ Recommended
-          </span>
           <span className={`mt-0.5 w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
             mode === 'managed' ? 'border-secondary bg-secondary' : 'border-gray-300'
           }`}>

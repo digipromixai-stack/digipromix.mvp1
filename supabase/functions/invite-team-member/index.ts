@@ -9,7 +9,7 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { sendGmailEmail } from '../_shared/gmail.ts'
+import { sendEmail } from '../_shared/email.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -172,7 +172,7 @@ Deno.serve(async (req) => {
   </div>
 </body>
 </html>`
-      await sendGmailEmail({
+      await sendEmail({
         to: email,
         subject: `You've been invited to ${orgRow.name} on DigiPromix AI`,
         html,

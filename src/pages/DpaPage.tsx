@@ -3,7 +3,7 @@ import { ShieldCheck, ArrowLeft } from 'lucide-react'
 import { openCookieSettings } from '../components/ui/CookieConsent'
 
 export function DpaPage() {
-  const lastUpdated = '10 December 2026'
+  const lastUpdated = '13 December 2026'
 
   return (
     <div className="min-h-screen bg-white">
@@ -387,10 +387,10 @@ export function DpaPage() {
                     <td className="py-2.5 px-4">EU–U.S. Data Privacy Framework / EU Standard Contractual Clauses</td>
                   </tr>
                   <tr>
-                    <td className="py-2.5 px-4 font-medium text-gray-900">Google LLC (Google Workspace / Gmail)</td>
-                    <td className="py-2.5 px-4">Sending transactional lead alert emails to workspace owners</td>
-                    <td className="py-2.5 px-4">EU / USA</td>
-                    <td className="py-2.5 px-4">EU–U.S. Data Privacy Framework / EU Standard Contractual Clauses</td>
+                    <td className="py-2.5 px-4 font-medium text-gray-900">Brevo (Sendinblue SAS)</td>
+                    <td className="py-2.5 px-4">Sending authentication emails and transactional lead alert emails to workspace owners</td>
+                    <td className="py-2.5 px-4">EU (France / EEA)</td>
+                    <td className="py-2.5 px-4">EU/EEA processing (EU Standard Contractual Clauses where applicable)</td>
                   </tr>
                 </tbody>
               </table>

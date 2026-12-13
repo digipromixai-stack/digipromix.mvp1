@@ -12,6 +12,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { META_GRAPH as GRAPH } from '../_shared/config.ts'
+import { resolveDsaDefaults } from '../_shared/metaDsa.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -433,7 +434,20 @@ Deno.serve(async (req) => {
 
     // Step 2b: Update AdSet(s)
     for (const asId of adsetIds) {
-      const aRes = await metaPost(`/${asId}`, token, { status: metaStatus })
+      let aRes = await metaPost(`/${asId}`, token, { status: metaStatus })
+      if (aRes.error && (aRes.error.error_subcode === 3858081 || /dsa_beneficiary|dsa_payor/i.test(aRes.error.message ?? ''))) {
+        const accountId = integration.account_id as string | undefined
+        if (accountId) {
+          const dsa = await resolveDsaDefaults({ admin, userId: workspaceUserId, accountId, token })
+          if (dsa.beneficiary && dsa.payor) {
+            aRes = await metaPost(`/${asId}`, token, {
+              status: metaStatus,
+              dsa_beneficiary: dsa.beneficiary,
+              dsa_payor: dsa.payor,
+            })
+          }
+        }
+      }
       if (aRes.error) {
         if (isTokenExpired(aRes.error)) {
           await rollbackAppliedToPaused(updatedCampaign, updatedAdsets, updatedAds)

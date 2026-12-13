@@ -12,7 +12,7 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-import { sendGmailEmail } from '../_shared/gmail.ts'
+import { sendEmail } from '../_shared/email.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -254,7 +254,7 @@ Deno.serve(async (req) => {
         .eq('user_id', campaign.user_id)
         .maybeSingle()
 
-      // Email alert via Gmail API (when email_alerts is enabled or no prefs row exists yet)
+      // Email alert via configured provider (Brevo when BREVO_API_KEY is set, else Gmail fallback)
       if (prefs?.email_alerts !== false) {
         try {
           const { data: userRes } = await admin.auth.admin.getUserById(campaign.user_id)
@@ -270,7 +270,7 @@ Deno.serve(async (req) => {
               message ? `<p style="margin:4px 0;"><strong>Message:</strong> ${esc(String(message))}</p>` : '',
             ].filter(Boolean).join('')
 
-            await sendGmailEmail({
+            await sendEmail({
               to: ownerEmail,
               subject: `New Lead (${score}% intent) — ${campaign.campaign_name}`,
               html: `<!DOCTYPE html><html><body style="font-family:Inter,Arial,sans-serif;background:#f9fafb;padding:20px;"><div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;"><div style="background:#3525cd;color:#fff;padding:20px;"><h1 style="margin:0;font-size:18px;">New Lead Received</h1><p style="margin:4px 0 0;font-size:13px;opacity:0.85;">Campaign: ${safeCampaign} · Intent score: ${score}% (${score_type})</p></div><div style="padding:20px;color:#111827;font-size:14px;">${detailRows}<p style="margin-top:16px;"><a href="${appUrl}/leads" style="display:inline-block;background:#3525cd;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;">View Lead in DigiPromix</a></p></div></div></body></html>`,

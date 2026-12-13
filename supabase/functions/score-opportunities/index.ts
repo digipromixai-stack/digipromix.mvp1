@@ -584,19 +584,33 @@ Deno.serve(async (req) => {
       activityMap.set(key, (activityMap.get(key) ?? 0) + 1)
     }
 
-    // ── Skip groups whose primary change is already represented in opportunities
-    const primaryIds = Array.from(groups.values()).map((g) => g.primary.id)
+    // ── Skip groups whose primary (or sibling) change is already represented in opportunities
+    const userIds = Array.from(new Set(Array.from(groups.values()).map((g) => g.primary.user_id as string)))
     const { data: existing } = await admin
       .from('opportunities')
-      .select('metadata')
-      .in('metadata->>source_change_id', primaryIds)
+      .select('user_id, market_name, status, metadata')
+      .in('user_id', userIds)
+      .gte('created_at', new Date(Date.now() - Math.max(windowHours, 72) * 60 * 60 * 1000).toISOString())
 
-    const alreadyScored = new Set(
-      (existing ?? [])
-        .map((o) => (o.metadata as { source_change_id?: string } | null)?.source_change_id)
-        .filter((id): id is string => !!id)
-    )
-    const todo = Array.from(groups.values()).filter((g) => !alreadyScored.has(g.primary.id))
+    const alreadyScored = new Set<string>()
+    const openCompetitorMoves = new Set<string>()
+    for (const o of existing ?? []) {
+      const m = (o.metadata as { source_change_id?: string; sibling_change_ids?: string[]; change_type?: string } | null) ?? {}
+      if (m.source_change_id) alreadyScored.add(m.source_change_id)
+      for (const sid of m.sibling_change_ids ?? []) alreadyScored.add(sid)
+      if (o.status === 'open' && o.market_name && m.change_type) {
+        openCompetitorMoves.add(`${o.user_id}|${String(o.market_name).toLowerCase()}|${m.change_type}`)
+      }
+    }
+    const todo = Array.from(groups.values()).filter((g) => {
+      if (alreadyScored.has(g.primary.id)) return false
+      if (g.siblings.some((s) => alreadyScored.has(s.id))) return false
+      const compName = ((g.primary.competitors as { name?: string } | null)?.name ?? '').toLowerCase()
+      if (compName && openCompetitorMoves.has(`${g.primary.user_id}|${compName}|${g.primary.change_type}`)) {
+        return false
+      }
+      return true
+    })
 
     if (todo.length === 0) {
       return json({ scored: 0, considered: changes.length, reason: 'all_already_scored' })

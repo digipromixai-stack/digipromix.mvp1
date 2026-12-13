@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Globe, CheckCircle2, AlertTriangle, Loader2, ExternalLink, Unlink } from 'lucide-react'
+import { Globe, CheckCircle2, AlertTriangle, Loader2, Unlink } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { invokeFunction } from '../../lib/supabase'
@@ -177,16 +177,6 @@ export function MetaIntegration() {
               <Globe size={14} className="mr-2" />
               Connect Meta Account
             </Button>
-
-            <a
-              href="https://developers.facebook.com/apps"
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-1 text-xs text-blue-500 hover:underline"
-            >
-              <ExternalLink size={11} />
-              Create a Facebook App to get your App ID
-            </a>
           </>
         )}
       </CardContent>

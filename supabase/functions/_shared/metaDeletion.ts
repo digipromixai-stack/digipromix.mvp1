@@ -72,6 +72,13 @@ export async function deleteLocalMetaData(admin: SupabaseClient, userId: string)
     .eq('platform', 'meta')
   if (managedErr) console.warn('managed_ads_accounts meta delete warning:', managedErr.message)
 
+  // 6b. Delete saved Meta DSA beneficiary/payor settings
+  const { error: dsaErr } = await admin
+    .from('meta_dsa_settings')
+    .delete()
+    .eq('user_id', userId)
+  if (dsaErr) console.warn('meta_dsa_settings delete warning:', dsaErr.message)
+
   // 7. Clear Meta IDs, errors, and channels on campaigns; clear embedding outcomes for Meta campaigns
   const { data: metaCampaigns } = await admin
     .from('campaigns')

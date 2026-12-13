@@ -21,6 +21,7 @@ const CORS = {
 }
 import { META_GRAPH as GRAPH } from '../_shared/config.ts'
 import { deleteLocalMetaData, revokeMetaPermissionsBestEffort } from '../_shared/metaDeletion.ts'
+import { normalizeDsaValue, resolveDsaDefaults, saveDsaPerAccount } from '../_shared/metaDsa.ts'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -199,7 +200,7 @@ Deno.serve(async (req) => {
       } catch { /* fall back to user token */ }
 
       const postsData = await graphGet(
-        `/${targetPageId}/published_posts?fields=id,message,created_time,full_picture,permalink_url&limit=20`,
+        `/${targetPageId}/published_posts?fields=id,message,created_time,full_picture,permalink_url,status_type,attachments{type,url,unshimmed_url}&limit=20`,
         pageToken,
       )
       if (postsData?.error) {
@@ -212,6 +213,75 @@ Deno.serve(async (req) => {
         page_name: pageName,
         page_picture: pagePicture,
         posts: rawPosts,
+      })
+    }
+
+    // ── FETCH DSA beneficiary & payor defaults for active ad account ──
+    if (action === 'dsa_defaults') {
+      const { data: integration } = await admin
+        .from('ad_integrations')
+        .select('access_token, account_id')
+        .eq('user_id', user.id)
+        .eq('platform', 'meta')
+        .eq('is_active', true)
+        .maybeSingle()
+
+      if (!integration?.access_token || !integration?.account_id) {
+        return json({ error: 'Connect your Meta account in Settings first.' }, 400)
+      }
+
+      const dsa = await resolveDsaDefaults({
+        admin,
+        userId: user.id,
+        accountId: integration.account_id as string,
+        token: integration.access_token as string,
+      })
+
+      return json({
+        account_id: integration.account_id,
+        beneficiary: dsa.beneficiary,
+        payor: dsa.payor,
+        source: dsa.source,
+      })
+    }
+
+    // ── SAVE DSA beneficiary & payor per ad account ───────────────
+    if (action === 'save_dsa') {
+      const { data: integration } = await admin
+        .from('ad_integrations')
+        .select('account_id')
+        .eq('user_id', user.id)
+        .eq('platform', 'meta')
+        .eq('is_active', true)
+        .maybeSingle()
+
+      const accountId = (typeof body.account_id === 'string' && body.account_id.trim())
+        ? body.account_id.trim()
+        : (integration?.account_id as string | undefined)
+
+      if (!accountId) {
+        return json({ error: 'Connect your Meta account in Settings first.' }, 400)
+      }
+
+      const beneficiary = normalizeDsaValue(body.dsa_beneficiary)
+      const payor = normalizeDsaValue(body.dsa_payor)
+      if (!beneficiary || !payor) {
+        return json({ error: 'Both Advertiser (beneficiary) and Paid by (payer) are required.' }, 400)
+      }
+
+      await saveDsaPerAccount({
+        admin,
+        userId: user.id,
+        accountId,
+        beneficiary,
+        payor,
+      })
+
+      return json({
+        success: true,
+        account_id: accountId,
+        beneficiary,
+        payor,
       })
     }
 

@@ -19,6 +19,7 @@ export function useAiRecommendations(campaignId?: string) {
         .from('ai_recommendations')
         .select('*, campaigns(campaign_name, status)')
         .eq('user_id', businessId!)
+        .neq('action_type', 'setup_tracking')
         .is('applied_at', null)
         .is('dismissed_at', null)
         .order('priority', { ascending: false })

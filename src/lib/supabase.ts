@@ -30,7 +30,7 @@ export async function invokeFunction<T = unknown>(
         const raw = await ctx.text()
         try {
           const errBody = JSON.parse(raw) as { error?: string; detail?: string }
-          const msg = errBody?.detail || errBody?.error
+          const msg = errBody?.error || errBody?.detail
           if (msg) result.error = new Error(msg)
         } catch { /* non-JSON body (HTML error page) — keep original error */ }
       }

@@ -3,7 +3,7 @@ import { Shield, ArrowLeft } from 'lucide-react'
 import { openCookieSettings } from '../components/ui/CookieConsent'
 
 export function PrivacyPage() {
-  const lastUpdated = 'December 4, 2026'
+  const lastUpdated = 'December 13, 2026'
 
   return (
     <div className="min-h-screen bg-white">
@@ -358,7 +358,7 @@ export function PrivacyPage() {
               <li>
                 <strong>Technical and AI service providers:</strong> Providers that help us maintain platform
                 availability, security, email delivery and AI-assisted content or intelligence features
-                (including Google Gemini API, Google Workspace/Gmail, Scrape.do and SerpAPI).
+                (including Brevo (Sendinblue SAS), Google Gemini API, Scrape.do and SerpAPI).
               </li>
               <li>
                 <strong>Legal and regulatory authorities:</strong> Where disclosure is required by applicable law

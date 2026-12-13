@@ -343,7 +343,7 @@ function OpportunityCard({
         >
           <Clock size={11} />
           {new Date(opp.expires_at) < new Date(Date.now() + 24 * 3600000)
-            ? 'Expires in less than 24h — act now'
+            ? 'Window closes within 24h'
             : `Window closes in ${Math.round((new Date(opp.expires_at).getTime() - Date.now()) / 86400000)}d`}
         </div>
       )}
@@ -442,21 +442,47 @@ export function OpportunityFeedPage() {
     }
   }
 
+  const deduplicatedOpportunities = useMemo(() => {
+    const seenChangeIds = new Set<string>()
+    const seenMarketChange = new Set<string>()
+    const out: Opportunity[] = []
+    for (const o of opportunities) {
+      const meta = (o.metadata ?? {}) as {
+        source_change_id?: string
+        sibling_change_ids?: string[]
+        change_type?: string
+      }
+      const sourceId = meta.source_change_id
+      const siblings = Array.isArray(meta.sibling_change_ids) ? meta.sibling_change_ids : []
+      if (sourceId && seenChangeIds.has(sourceId)) continue
+
+      // Also collapse duplicate cards for the exact same competitor + title
+      const titleKey = `${(o.market_name ?? '').toLowerCase().trim()}|${(o.title ?? '').toLowerCase().trim()}`
+      if (titleKey !== '|' && seenMarketChange.has(titleKey)) continue
+
+      out.push(o)
+      if (sourceId) seenChangeIds.add(sourceId)
+      for (const sid of siblings) seenChangeIds.add(sid)
+      if (titleKey !== '|') seenMarketChange.add(titleKey)
+    }
+    return out
+  }, [opportunities])
+
   const revenueOf = useCallback((o: Opportunity) => (o.expected_leads ?? 0) * feedValuePerLead, [feedValuePerLead])
   const revenueP75 = useMemo(() => {
-    if (opportunities.length === 0) return 0
-    const sorted = [...opportunities].map(revenueOf).sort((a, b) => a - b)
+    if (deduplicatedOpportunities.length === 0) return 0
+    const sorted = [...deduplicatedOpportunities].map(revenueOf).sort((a, b) => a - b)
     return sorted[Math.floor(sorted.length * 0.75)] ?? sorted[sorted.length - 1]
-  }, [opportunities, revenueOf])
+  }, [deduplicatedOpportunities, revenueOf])
   const cpcP25 = useMemo(() => {
-    const withCpc = opportunities.filter(o => o.estimated_cpc != null && o.estimated_cpc > 0)
+    const withCpc = deduplicatedOpportunities.filter(o => o.estimated_cpc != null && o.estimated_cpc > 0)
     if (withCpc.length === 0) return null
     const sorted = withCpc.map(o => o.estimated_cpc as number).sort((a, b) => a - b)
     return sorted[Math.floor(sorted.length * 0.25)]
-  }, [opportunities])
+  }, [deduplicatedOpportunities])
 
   const filteredOpportunities = useMemo(() => {
-    let list = opportunities
+    let list = deduplicatedOpportunities
     if (scoreFilter === 'highConfidence') list = list.filter(o => (o.confidence ?? 0) >= 0.75)
     else if (scoreFilter === 'maxRevenue') list = list.filter(o => revenueOf(o) >= revenueP75 && revenueP75 > 0)
     else if (scoreFilter === 'lowCac') list = list.filter(o => cpcP25 != null && (o.estimated_cpc ?? Infinity) <= cpcP25)
@@ -470,7 +496,7 @@ export function OpportunityFeedPage() {
       )
     }
     return list
-  }, [opportunities, scoreFilter, searchQuery, revenueP75, cpcP25, revenueOf])
+  }, [deduplicatedOpportunities, scoreFilter, searchQuery, revenueP75, cpcP25, revenueOf])
 
   async function handleDismiss(opp: Opportunity) {
     const { error } = await supabase

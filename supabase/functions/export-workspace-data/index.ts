@@ -16,7 +16,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { zipSync, strToU8 } from 'https://esm.sh/fflate@0.8.2'
-import { sendGmailEmail } from '../_shared/gmail.ts'
+import { sendEmail } from '../_shared/email.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -395,7 +395,7 @@ Deno.serve(async (req) => {
 
     if (user.email) {
       try {
-        await sendGmailEmail({
+        await sendEmail({
           to: user.email,
           subject: `Your DigiPromix workspace data export (${workspaceName})`,
           text: [
