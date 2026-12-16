@@ -15,6 +15,40 @@ export interface SendEmailArgs {
   html: string
   text?: string
   fromName?: string
+  replyTo?: {
+    email: string
+    name?: string
+  }
+}
+
+async function postBrevoEmail(payload: Record<string, unknown>, apiKey: string): Promise<{ ok: boolean; status: number; messageId?: string; errorMessage?: string }> {
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'accept': 'application/json',
+        'content-type': 'application/json',
+        'api-key': apiKey,
+      },
+      body: JSON.stringify(payload),
+    })
+
+    const body = await res.json().catch(() => ({})) as { messageId?: string; message?: string; code?: string }
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        errorMessage: body.message ?? (JSON.stringify(body).slice(0, 200) || 'Unknown Brevo error'),
+      }
+    }
+    return { ok: true, status: res.status, messageId: body.messageId ?? 'sent' }
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      errorMessage: err instanceof Error ? err.message : 'Network error',
+    }
+  }
 }
 
 async function sendBrevoEmail(args: SendEmailArgs, apiKey: string): Promise<string> {
@@ -22,27 +56,31 @@ async function sendBrevoEmail(args: SendEmailArgs, apiKey: string): Promise<stri
   const fromName = args.fromName || Deno.env.get('EMAIL_FROM_NAME') || 'DigiPromix AI'
   const textContent = args.text ?? args.html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
 
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: {
-      'accept': 'application/json',
-      'content-type': 'application/json',
-      'api-key': apiKey,
-    },
-    body: JSON.stringify({
-      sender: { email: fromAddress, name: fromName },
-      to: [{ email: args.to }],
-      subject: args.subject,
-      htmlContent: args.html,
-      textContent,
-    }),
-  })
-
-  const body = await res.json().catch(() => ({})) as { messageId?: string; message?: string; code?: string }
-  if (!res.ok) {
-    throw new Error(`Brevo send failed (${res.status}): ${body.message ?? JSON.stringify(body).slice(0, 200)}`)
+  const payload: Record<string, unknown> = {
+    sender: { email: fromAddress, name: fromName },
+    to: [{ email: args.to }],
+    subject: args.subject,
+    htmlContent: args.html,
+    textContent,
   }
-  return body.messageId ?? 'sent'
+  if (args.replyTo?.email?.trim()) {
+    payload.replyTo = {
+      email: args.replyTo.email.trim(),
+      ...(args.replyTo.name?.trim() ? { name: args.replyTo.name.trim() } : {}),
+    }
+  }
+
+  const firstAttempt = await postBrevoEmail(payload, apiKey)
+  if (firstAttempt.ok) return firstAttempt.messageId ?? 'sent'
+
+  console.error(`[brevo] Send failed (status ${firstAttempt.status}): ${firstAttempt.errorMessage} — retrying once`)
+  await new Promise((resolve) => setTimeout(resolve, 300))
+
+  const retryAttempt = await postBrevoEmail(payload, apiKey)
+  if (retryAttempt.ok) return retryAttempt.messageId ?? 'sent'
+
+  console.error(`[brevo] Retry failed (status ${retryAttempt.status}): ${retryAttempt.errorMessage}`)
+  throw new Error(`Brevo send failed (${retryAttempt.status}): ${retryAttempt.errorMessage}`)
 }
 
 export async function sendEmail(args: SendEmailArgs): Promise<string> {

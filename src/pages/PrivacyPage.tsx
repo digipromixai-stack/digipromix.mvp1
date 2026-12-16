@@ -3,7 +3,7 @@ import { Shield, ArrowLeft } from 'lucide-react'
 import { openCookieSettings } from '../components/ui/CookieConsent'
 
 export function PrivacyPage() {
-  const lastUpdated = 'December 13, 2026'
+  const lastUpdated = 'December 16, 2026'
 
   return (
     <div className="min-h-screen bg-white">
@@ -209,10 +209,8 @@ export function PrivacyPage() {
               metrics (impressions, clicks, cost and conversions) for your dashboard.
             </p>
             <p className="mt-2">
-              Separately, DigiPromix uses an internal service Gmail account (<code className="text-xs bg-gray-100 px-1 py-0.5 rounded">gmail.send</code>)
-              solely to send transactional alert and team-invitation emails; we never request Gmail OAuth
-              authorisation from end users. We also use the Google Gemini API to classify public competitor
-              website changes and generate campaign copy from your business profile.
+              We also use the Google Gemini API to classify public competitor website changes and generate
+              campaign copy from your business profile.
             </p>
             <p className="mt-2">
               We use Google user data only to provide the corresponding functionality within DigiPromix and in
@@ -356,9 +354,15 @@ export function PrivacyPage() {
                 choose to connect to DigiPromix.
               </li>
               <li>
+                <strong>Email delivery provider (Brevo):</strong> Brevo (Sendinblue SAS, Paris, France) sends our
+                emails on our behalf: account emails (sign-up confirmation, password reset, invitations) and lead
+                alert emails. Brevo receives the recipient&apos;s name and email address, the content of the email
+                and technical delivery data. Legal basis: Art. 6(1)(b) GDPR. Processing in the EU.
+              </li>
+              <li>
                 <strong>Technical and AI service providers:</strong> Providers that help us maintain platform
-                availability, security, email delivery and AI-assisted content or intelligence features
-                (including Brevo (Sendinblue SAS), Google Gemini API, Scrape.do and SerpAPI).
+                availability, security and AI-assisted content or intelligence features (including Google Gemini
+                API, Scrape.do and SerpAPI).
               </li>
               <li>
                 <strong>Legal and regulatory authorities:</strong> Where disclosure is required by applicable law

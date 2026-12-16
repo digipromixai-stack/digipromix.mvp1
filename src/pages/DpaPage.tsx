@@ -3,7 +3,7 @@ import { ShieldCheck, ArrowLeft } from 'lucide-react'
 import { openCookieSettings } from '../components/ui/CookieConsent'
 
 export function DpaPage() {
-  const lastUpdated = '13 December 2026'
+  const lastUpdated = '16 December 2026'
 
   return (
     <div className="min-h-screen bg-white">
@@ -30,7 +30,7 @@ export function DpaPage() {
           <h1 className="text-4xl font-black text-gray-900 tracking-tight mb-2">
             Data Processing Agreement (Art. 28 GDPR)
           </h1>
-          <p className="text-sm font-medium text-gray-700">DigiPromix AI · Version 1.0</p>
+          <p className="text-sm font-medium text-gray-700">DigiPromix AI · Version 1.1</p>
           <p className="text-sm text-gray-500 mt-1">Last updated: {lastUpdated}</p>
         </div>
 
@@ -334,7 +334,7 @@ export function DpaPage() {
                   </tr>
                   <tr>
                     <td className="py-2.5 px-4 font-medium text-gray-900">Transfer</td>
-                    <td className="py-2.5 px-4">All connections encrypted with HTTPS (TLS); workspace data exports delivered solely through private time-limited signed URLs (24-hour expiry)</td>
+                    <td className="py-2.5 px-4">All connections encrypted with HTTPS (TLS); lead alert emails are sent through Brevo over TLS; workspace data exports delivered solely through private time-limited signed URLs (24-hour expiry)</td>
                   </tr>
                   <tr>
                     <td className="py-2.5 px-4 font-medium text-gray-900">Input control</td>
@@ -387,16 +387,25 @@ export function DpaPage() {
                     <td className="py-2.5 px-4">EU–U.S. Data Privacy Framework / EU Standard Contractual Clauses</td>
                   </tr>
                   <tr>
-                    <td className="py-2.5 px-4 font-medium text-gray-900">Brevo (Sendinblue SAS)</td>
-                    <td className="py-2.5 px-4">Sending authentication emails and transactional lead alert emails to workspace owners</td>
-                    <td className="py-2.5 px-4">EU (France / EEA)</td>
-                    <td className="py-2.5 px-4">EU/EEA processing (EU Standard Contractual Clauses where applicable)</td>
+                    <td className="py-2.5 px-4 font-medium text-gray-900">Google LLC (Google Workspace / Gmail)</td>
+                    <td className="py-2.5 px-4">Sending lead alert emails to workspace owners (until 14 January 2027)</td>
+                    <td className="py-2.5 px-4">EU / USA</td>
+                    <td className="py-2.5 px-4">EU–U.S. Data Privacy Framework / EU Standard Contractual Clauses</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 px-4 font-medium text-gray-900">Sendinblue SAS (trading as Brevo), 9-17 rue Salneuve, 75017 Paris, France</td>
+                    <td className="py-2.5 px-4">Sending lead alert emails to workspace owners (from 15 January 2027)</td>
+                    <td className="py-2.5 px-4">EU</td>
+                    <td className="py-2.5 px-4">Processing in the EU; any onward transfer under Brevo&apos;s DPA (EU Standard Contractual Clauses)</td>
                   </tr>
                 </tbody>
               </table>
             </div>
             <p className="mt-3 text-xs text-gray-500">
-              Note: Lead scoring is rule-based in our backend and does not send lead personal data to the Google Gemini API. Third-party services used solely for public competitor monitoring (Scrape.do, SerpAPI, Render) receive no lead data.
+              Note: Brevo receives the lead data in the alert email (name, email, phone, message) only to deliver that email. Lead scoring is rule-based in our backend and does not send lead personal data to the Google Gemini API. Third-party services used solely for public competitor monitoring (Scrape.do, SerpAPI, Render) receive no lead data.
+            </p>
+            <p className="mt-4 text-xs text-gray-500">
+              Version 1.1: Brevo added as sub-processor for lead alert emails from 15 January 2027; Google Gmail removed.
             </p>
           </section>
         </div>

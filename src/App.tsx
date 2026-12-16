@@ -138,6 +138,18 @@ function RequireBusinessProfile({ children }: { children: React.ReactNode }) {
 
 function AppRoutes() {
   const { session, loading } = useAuth()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY' && pathname !== '/reset-password') {
+        navigate('/reset-password', { replace: true })
+      }
+    })
+    return () => subscription.unsubscribe()
+  }, [navigate, pathname])
+
   if (loading) return <PageSpinner />
 
   return (

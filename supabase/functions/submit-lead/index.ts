@@ -272,6 +272,12 @@ Deno.serve(async (req) => {
 
             await sendEmail({
               to: ownerEmail,
+              replyTo: email && String(email).trim()
+                ? {
+                    email: String(email).trim(),
+                    ...(name && String(name).trim() ? { name: String(name).trim() } : {}),
+                  }
+                : undefined,
               subject: `New Lead (${score}% intent) — ${campaign.campaign_name}`,
               html: `<!DOCTYPE html><html><body style="font-family:Inter,Arial,sans-serif;background:#f9fafb;padding:20px;"><div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;"><div style="background:#3525cd;color:#fff;padding:20px;"><h1 style="margin:0;font-size:18px;">New Lead Received</h1><p style="margin:4px 0 0;font-size:13px;opacity:0.85;">Campaign: ${safeCampaign} · Intent score: ${score}% (${score_type})</p></div><div style="padding:20px;color:#111827;font-size:14px;">${detailRows}<p style="margin-top:16px;"><a href="${appUrl}/leads" style="display:inline-block;background:#3525cd;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;">View Lead in DigiPromix</a></p></div></div></body></html>`,
               text: [
@@ -286,7 +292,10 @@ Deno.serve(async (req) => {
             })
           }
         } catch (emailErr) {
-          console.error('Lead email alert failed (non-critical):', emailErr)
+          console.error(
+            'Lead email alert failed (non-critical):',
+            emailErr instanceof Error ? emailErr.message : 'Unknown error',
+          )
         }
       }
 
