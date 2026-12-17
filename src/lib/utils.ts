@@ -10,14 +10,24 @@ export function timeAgo(date: string | Date) {
   return formatDistanceToNow(new Date(date), { addSuffix: true })
 }
 
-// German date format: 18.10.2026 14:30
+// English date format: 7 Feb 2027, 14:30
 export function formatDate(date: string | Date) {
-  return format(new Date(date), 'dd.MM.yyyy HH:mm')
+  return format(new Date(date), 'd MMM yyyy, HH:mm')
 }
 
-/** German number format with fixed decimals: 1234.5 → "1.234,50" */
+/** Short English date: 7 Feb 2027 */
+export function formatShortDate(date: string | Date) {
+  return new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** English integer format: 2591 → "2,591" */
+export function formatInteger(n: number) {
+  return Math.round(n).toLocaleString('en-US')
+}
+
+/** English number format with fixed decimals: 1234.5 → "1,234.50" */
 export function formatDecimal(n: number, decimals = 2) {
-  return n.toLocaleString('de-DE', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  return n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
 }
 
 export function formatUrl(url: string) {

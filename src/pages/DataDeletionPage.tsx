@@ -71,7 +71,7 @@ export function DataDeletionPage() {
                 <p className="text-xs text-green-800">
                   Status: <span className="font-semibold uppercase">{statusData.status}</span>
                   {statusData.completed_at
-                    ? ` · Completed on ${new Date(statusData.completed_at).toLocaleString()}`
+                    ? ` · Completed on ${new Date(statusData.completed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`
                     : ''}
                 </p>
               )}

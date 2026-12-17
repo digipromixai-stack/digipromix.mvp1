@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { invokeFunction } from '../../lib/supabase'
 import { useMetaIntegration, useInvalidateIntegrations } from '../../hooks/useAdIntegrations'
 import { useToast } from '../ui/Toast'
+import { formatShortDate } from '../../lib/utils'
 
 // Full Meta scope set for the Connect flow:
 //   - public_profile / email: Standard Access (no review needed)
@@ -77,7 +78,7 @@ export function MetaIntegration() {
           </div>
           <div>
             <h2 className="text-sm font-semibold text-gray-900">Meta Ads</h2>
-            <p className="text-xs text-gray-400">Facebook &amp; Instagram ads from DigiPromix</p>
+            <p className="text-xs text-gray-400">Facebook ads from DigiPromix</p>
           </div>
         </div>
       </CardHeader>
@@ -113,7 +114,7 @@ export function MetaIntegration() {
                   </p>
                   {tokenExpiry && (
                     <p className={`text-xs mt-1 ${isExpiringSoon ? 'text-yellow-700' : 'text-green-600'}`}>
-                      Token expires {tokenExpiry.toLocaleDateString('de-DE')}
+                      Token expires {formatShortDate(tokenExpiry)}
                       {isExpiringSoon && ' — reconnect soon'}
                     </p>
                   )}
@@ -155,7 +156,7 @@ export function MetaIntegration() {
           <>
             {/* Not connected state */}
             <p className="text-sm text-gray-600">
-              Connect your Meta Business account to launch campaigns directly to Facebook and Instagram ads from DigiPromix.
+              Connect your Meta Business account to launch campaigns directly to Facebook ads from DigiPromix.
             </p>
             <p className="text-xs text-gray-500">
               We need access to your business portfolio to find the Pages and ad accounts that belong to it.

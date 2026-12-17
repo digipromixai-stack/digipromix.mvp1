@@ -104,12 +104,28 @@ async function metaGet(path: string, token: string) {
   return body as Record<string, unknown> & { error?: MetaErrorBody }
 }
 
-async function metaDelete(path: string, token: string) {
+async function metaDelete(path: string, token: string): Promise<{ ok: boolean; body: Record<string, unknown> & { error?: MetaErrorBody } }> {
   const res = await fetch(`${GRAPH}${path}`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` },
   })
-  return res.json().catch(() => ({}))
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown> & { error?: MetaErrorBody }
+  return { ok: res.ok && !body.error, body }
+}
+
+async function deleteMetaObject(id: string, label: string, token: string) {
+  const del = await metaDelete(`/${id}`, token).catch((e) => ({
+    ok: false,
+    body: { error: { message: String(e) } } as Record<string, unknown> & { error?: MetaErrorBody },
+  }))
+  if (del.ok) return
+  console.warn(`Meta DELETE /${id} (${label}) failed, trying status=DELETED:`, del.body.error)
+  const soft = await metaPost(`/${id}`, token, { status: 'DELETED' }).catch((e) => ({
+    error: { message: String(e) } as MetaErrorBody,
+  }))
+  if (soft.error) {
+    console.error(`Meta orphan cleanup failed for ${label} ${id}:`, soft.error)
+  }
 }
 
 async function cleanupMetaObjects({
@@ -122,8 +138,8 @@ async function cleanupMetaObjects({
   token: string
 }) {
   try {
-    if (adSetId) await metaDelete(`/${adSetId}`, token).catch(() => null)
-    if (metaCampaignId) await metaDelete(`/${metaCampaignId}`, token).catch(() => null)
+    if (adSetId) await deleteMetaObject(adSetId, 'adset', token)
+    if (metaCampaignId) await deleteMetaObject(metaCampaignId, 'campaign', token)
   } catch (e) {
     console.warn('Meta orphan cleanup warning:', e)
   }
@@ -204,6 +220,10 @@ const DEFAULT_AD_IMAGE = 'https://images.unsplash.com/photo-1551434678-e076c223a
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
 
+  let cleanupToken: string | null = null
+  let createdMetaCampaignId: string | null = null
+  let createdAdSetId: string | null = null
+
   try {
     const authHeader = req.headers.get('Authorization') ?? ''
     const adminOnBehalfOf = req.headers.get('x-admin-on-behalf-of')
@@ -272,6 +292,12 @@ Deno.serve(async (req) => {
     const rawObjective = String(objective ?? campaign.meta_objective ?? 'OUTCOME_TRAFFIC')
     const metaObjective = ALLOWED_OBJECTIVES.has(rawObjective) ? rawObjective : 'OUTCOME_TRAFFIC'
 
+    if (metaObjective === 'OUTCOME_ENGAGEMENT' && !existingPostId) {
+      const msg = 'Engagement objective requires selecting an existing Facebook Page post. Switch the objective to "Traffic — Link clicks" to run a new link ad.'
+      await admin.from('campaigns').update({ meta_error: msg }).eq('id', campaign_id)
+      return json({ error: msg }, 400)
+    }
+
     if (!existingPostId) {
       const copyProblems = await checkAdCopy(admin, user.id, campaign)
       if (copyProblems.length > 0) {
@@ -290,6 +316,7 @@ Deno.serve(async (req) => {
     }
 
     const token     = integration.access_token as string
+    cleanupToken    = token
     const accountId = integration.account_id as string   // e.g. act_355298871
     const pageId    = integration.page_id as string | null
 
@@ -419,6 +446,7 @@ Deno.serve(async (req) => {
     }
 
     const metaCampaignId = metaCampaign.id!
+    createdMetaCampaignId = metaCampaignId
 
     // ── 2. Resolve city targeting (with radius) & create Ad Set ──────────
     let geoLocations: Record<string, unknown> = { countries: targetCountries }
@@ -469,6 +497,9 @@ Deno.serve(async (req) => {
     }
     if (optimizationGoal === 'LINK_CLICKS') {
       adSetPayload.destination_type = 'WEBSITE'
+    } else if (optimizationGoal === 'POST_ENGAGEMENT') {
+      adSetPayload.destination_type = 'ON_POST'
+      adSetPayload.promoted_object = { page_id: pageId }
     }
     if (needsEuDsa) {
       adSetPayload.dsa_beneficiary = resolvedDsaBeneficiary
@@ -496,6 +527,7 @@ Deno.serve(async (req) => {
     }
 
     const adSetId = adSet.id!
+    createdAdSetId = adSetId
 
     // ── 3 & 4. Create Ad Creative (existing Page post OR new link ad) ──
     const urlTags = `utm_source=facebook&utm_medium=paid_social&utm_campaign=${campaign_id}&utm_content={{ad.id}}`
@@ -503,10 +535,11 @@ Deno.serve(async (req) => {
     let creativePayload: Record<string, unknown>
 
     if (existingPostId) {
+      const objectStoryId = existingPostId.includes('_') ? existingPostId : `${pageId}_${existingPostId}`
       creativePayload = {
         name:            `${campaign.campaign_name} – Creative`,
         url_tags:        urlTags,
-        object_story_id: existingPostId,
+        object_story_id: objectStoryId,
       }
     } else {
       async function pickImage(): Promise<string> {
@@ -537,7 +570,15 @@ Deno.serve(async (req) => {
       }
     }
 
-    const creative = await metaPost(`/${accountId}/adcreatives`, token, creativePayload)
+    let creative = await metaPost(`/${accountId}/adcreatives`, token, creativePayload)
+    if (creative.error && existingPostId && 'url_tags' in creativePayload) {
+      const rawErr = `${creative.error.message ?? ''} ${creative.error.error_user_msg ?? ''}`
+      if (/url_tags/i.test(rawErr)) {
+        const retryPayload = { ...creativePayload }
+        delete retryPayload.url_tags
+        creative = await metaPost(`/${accountId}/adcreatives`, token, retryPayload)
+      }
+    }
 
     if (creative.error) {
       const { msg, tokenExpired, pendingAction, detail } = formatMetaError(creative.error)
@@ -621,6 +662,9 @@ Deno.serve(async (req) => {
       await admin.from('campaigns').update(dbSavePayload).eq('id', campaign_id)
     }
 
+    createdMetaCampaignId = null
+    createdAdSetId = null
+
     return json({
       success:          true,
       meta_campaign_id: metaCampaignId,
@@ -629,6 +673,9 @@ Deno.serve(async (req) => {
       message:          'Campaign created on Meta as PAUSED for review. Activate it from your app when ready to spend.',
     })
   } catch (err) {
+    if (cleanupToken && (createdMetaCampaignId || createdAdSetId)) {
+      await cleanupMetaObjects({ metaCampaignId: createdMetaCampaignId, adSetId: createdAdSetId, token: cleanupToken })
+    }
     console.error('launch-meta-campaign error:', err)
     return json({ error: 'Something went wrong while posting to Meta. Please try again.' }, 500)
   }

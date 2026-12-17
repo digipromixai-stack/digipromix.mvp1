@@ -73,7 +73,7 @@ async function fetchMetaInsights(
   untilISO: string,
 ): Promise<Array<Omit<MetricRow, 'user_id' | 'campaign_id' | 'platform'>>> {
   const url = `${META_GRAPH}/${metaCampaignId}/insights`
-    + `?fields=impressions,reach,clicks,spend,ctr,cpc,cpm,actions`
+    + `?fields=impressions,reach,clicks,inline_link_clicks,inline_link_click_ctr,cost_per_inline_link_click,spend,ctr,cpc,cpm,actions`
     + `&time_increment=1`
     + `&time_range=${encodeURIComponent(JSON.stringify({ since: sinceISO, until: untilISO }))}`
     + `&access_token=${encodeURIComponent(accessToken)}`
@@ -85,16 +85,19 @@ async function fetchMetaInsights(
     const actions = (row.actions as Array<{ action_type: string; value: string }> | undefined) ?? []
     const conv = Number(actions.find((a) => a.action_type === 'offsite_conversion')?.value ?? 0)
     const leads = Number(actions.find((a) => a.action_type === 'lead' || a.action_type === 'leadgen.other')?.value ?? 0)
+    const linkClickAction = actions.find((a) => a.action_type === 'link_click')?.value
     const impressions = Number(row.impressions ?? 0)
-    const clicks      = Number(row.clicks ?? 0)
+    const clicks      = row.inline_link_clicks != null
+      ? Number(row.inline_link_clicks)
+      : (linkClickAction != null ? Number(linkClickAction) : 0)
     const spend       = Number(row.spend ?? 0)
     return {
       date:        String(row.date_start ?? row.date ?? ''),
       impressions, clicks, spend,
       conversions: conv,
       leads,
-      ctr:         row.ctr  != null ? Number(row.ctr)  / 100 : safeDiv(clicks, impressions),
-      cpc:         row.cpc  != null ? Number(row.cpc)        : safeDiv(spend, clicks),
+      ctr:         row.inline_link_click_ctr != null ? Number(row.inline_link_click_ctr) / 100 : safeDiv(clicks, impressions),
+      cpc:         row.cost_per_inline_link_click != null ? Number(row.cost_per_inline_link_click) : safeDiv(spend, clicks),
       cpm:         row.cpm  != null ? Number(row.cpm)        : (impressions ? (spend / impressions) * 1000 : null),
       cpl:         safeDiv(spend, conv || leads),
       raw:         row,

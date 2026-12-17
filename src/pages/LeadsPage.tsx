@@ -95,7 +95,7 @@ function PriorityLeadCard({ lead }: { lead: LeadWithCampaign }) {
               <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-tint text-primary border border-primary/10">
                 <Flame size={9} /> Opportunity Score: {lead.score}
               </span>
-              <p className="font-mono text-sm font-bold text-success mt-1">€{potentialValue(lead, valuePerLead).toLocaleString('de-DE')} Potential</p>
+              <p className="font-mono text-sm font-bold text-success mt-1">€{potentialValue(lead, valuePerLead).toLocaleString('en-US')} Potential</p>
             </div>
           </div>
 

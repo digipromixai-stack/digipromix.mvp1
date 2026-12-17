@@ -21,7 +21,7 @@ import {
 } from '../hooks/useAiRecommendations'
 import { useCampaignMetrics, useRefreshCampaignMetrics } from '../hooks/useCampaignMetrics'
 import { useCampaignCurrencySymbol } from '../hooks/useAdIntegrations'
-import { timeAgo, formatDecimal } from '../lib/utils'
+import { timeAgo, formatDecimal, formatInteger } from '../lib/utils'
 import { SourceTag } from '../components/ui/MetricMeta'
 import type { Campaign, CampaignStatus } from '../types/database.types'
 
@@ -333,7 +333,15 @@ function AiStrategicBar({ rec }: { rec: AiRecommendationWithCampaign }) {
 function AiRecommendationsPanel() {
   const { data: recs = [], isLoading } = useAiRecommendations()
   if (isLoading || recs.length === 0) return null
-  const [topRec, ...restRecs] = recs
+  const seen = new Set<string>()
+  const uniqueRecs = recs.filter((rec) => {
+    const isKickoff = rec.action_type === 'performance_check' && (rec.metadata as { type?: string } | null)?.type === 'kickoff'
+    const key = isKickoff ? '__kickoff_performance_check__' : `${rec.action_type}|${rec.recommendation.trim().toLowerCase()}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const [topRec, ...restRecs] = uniqueRecs
 
   return (
     <div className="space-y-3">
@@ -360,20 +368,19 @@ function MetricsPanel({ campaign }: { campaign: Campaign }) {
   const { data: m } = useCampaignMetrics(campaign.id)
   const { mutate: refreshMetrics, isPending: refreshing } = useRefreshCampaignMetrics()
   const { toast } = useToast()
-  const fmt = (n: number) => n >= 1000 ? `${formatDecimal(n / 1000, 1)}k` : String(Math.round(n))
 
   const isMeta = !!campaign.meta_campaign_id
   const isGoogle = !!campaign.google_campaign_id
   const platformLabel = [isMeta && 'Meta Ads', isGoogle && 'Google Ads'].filter(Boolean).join(' + ') || 'Ad Platform'
 
   const sym = useCampaignCurrencySymbol(campaign)
-  const spend       = `${formatDecimal(m?.has_data ? m.total_spend : 0)} ${sym}`
-  const clicks      = m?.has_data ? fmt(m.total_clicks) : '0'
-  const impressions = m?.has_data ? fmt(m.total_impressions) : '0'
-  const reach       = m?.has_data ? fmt(m.total_reach) : '0'
-  const ctr         = `${formatDecimal(m?.has_data && m.avg_ctr != null ? m.avg_ctr : 0, 1)} %`
-  const cpc         = m?.has_data && m.avg_cpc != null ? `${formatDecimal(m.avg_cpc)} ${sym}` : `0,00 ${sym}`
-  const conversions = m?.has_data ? fmt(m.total_conversions) : '0'
+  const spend       = `${sym}${formatDecimal(m?.has_data ? m.total_spend : 0)}`
+  const clicks      = m?.has_data ? formatInteger(m.total_clicks) : '0'
+  const impressions = m?.has_data ? formatInteger(m.total_impressions) : '0'
+  const reach       = m?.has_data ? formatInteger(m.total_reach) : '0'
+  const ctr         = `${formatDecimal(m?.has_data && m.avg_ctr != null ? m.avg_ctr : 0, 2)}%`
+  const cpc         = `${sym}${formatDecimal(m?.has_data && m.avg_cpc != null ? m.avg_cpc : 0)}`
+  const conversions = m?.has_data ? formatInteger(m.total_conversions) : '0'
   const lastUpdated = m?.last_updated
 
   return (
@@ -382,7 +389,7 @@ function MetricsPanel({ campaign }: { campaign: Campaign }) {
         {[
           { label: 'Impressions', value: impressions, color: 'text-on-surface-variant' },
           { label: 'Reach',       value: reach,       color: 'text-on-surface' },
-          { label: 'Clicks',      value: clicks,      color: 'text-primary' },
+          { label: 'Link clicks', value: clicks,      color: 'text-primary' },
           { label: 'Spend',       value: spend,       color: 'text-on-surface' },
           { label: 'CTR',         value: ctr,         color: 'text-success' },
           { label: 'CPC',         value: cpc,         color: 'text-on-surface' },
@@ -405,7 +412,7 @@ function MetricsPanel({ campaign }: { campaign: Campaign }) {
           <button
             type="button"
             disabled={refreshing}
-            title={`Fetch the latest impressions, reach, clicks, spend, CTR, CPC and conversions from ${platformLabel} now`}
+            title={`Fetch the latest impressions, reach, link clicks, spend, CTR, CPC and conversions from ${platformLabel} now`}
             onClick={() => refreshMetrics(campaign.id, {
               onSuccess: (r) => toast(
                 r.metrics_ingested ? `Metrics refreshed from ${platformLabel}` : `${platformLabel} returned no delivery data yet for this campaign`,

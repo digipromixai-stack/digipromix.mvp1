@@ -128,6 +128,27 @@ Deno.serve(async (req) => {
     )
 
     const body = await req.json()
+    if (body?.action === 'public_meta') {
+      const slugParam = typeof body.slug === 'string' ? body.slug.trim() : ''
+      if (!slugParam) return json({ error: 'slug is required' }, 400)
+      const { data: camp } = await admin
+        .from('campaigns')
+        .select('user_id, managed_business_name')
+        .eq('slug', slugParam)
+        .eq('published', true)
+        .maybeSingle()
+      if (!camp) return json({ business_name: null }, 404)
+      const { data: prof } = await admin
+        .from('profiles')
+        .select('business_name')
+        .eq('id', camp.user_id)
+        .maybeSingle()
+      const bizName = (prof?.business_name as string | null)?.trim()
+        || (camp.managed_business_name as string | null)?.trim()
+        || null
+      return json({ business_name: bizName })
+    }
+
     const {
       slug, name = null, email = null, phone = null, message = null,
       // MVP 2.0 — engagement + attribution signals (all optional, frontend may omit)

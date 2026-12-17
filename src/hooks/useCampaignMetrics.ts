@@ -58,6 +58,23 @@ export function useRefreshCampaignMetrics() {
   })
 }
 
+function extractRowClicks(r: CampaignMetricRow): number {
+  if (r.platform === 'meta' && r.raw_payload) {
+    const raw = r.raw_payload as {
+      inline_link_clicks?: number | string
+      actions?: Array<{ action_type?: string; value?: number | string }>
+    }
+    if (raw.inline_link_clicks != null) {
+      return Number(raw.inline_link_clicks) || 0
+    }
+    if (Array.isArray(raw.actions)) {
+      const linkClick = raw.actions.find(a => a.action_type === 'link_click')
+      return linkClick?.value != null ? (Number(linkClick.value) || 0) : 0
+    }
+  }
+  return Number(r.clicks ?? 0)
+}
+
 export function useCampaignMetrics(campaignId: string | undefined) {
   const { businessId } = useAuth()
 
@@ -70,7 +87,7 @@ export function useCampaignMetrics(campaignId: string | undefined) {
         .eq('campaign_id', campaignId!)
         .eq('user_id', businessId!)
         .order('date', { ascending: false })
-        .limit(30)
+        .limit(90)
 
       const rows = (data ?? []) as CampaignMetricRow[]
 
@@ -83,7 +100,7 @@ export function useCampaignMetrics(campaignId: string | undefined) {
       }
 
       const total_spend       = rows.reduce((s, r) => s + Number(r.spend       ?? 0), 0)
-      const total_clicks      = rows.reduce((s, r) => s + Number(r.clicks      ?? 0), 0)
+      const total_clicks      = rows.reduce((s, r) => s + extractRowClicks(r), 0)
       const total_impressions = rows.reduce((s, r) => s + Number(r.impressions ?? 0), 0)
       const total_reach       = rows.reduce((s, r) => s + Number((r.raw_payload as { reach?: number | string } | null)?.reach ?? r.reach ?? 0), 0)
       const total_conversions = rows.reduce((s, r) => s + Number(r.conversions ?? 0), 0)

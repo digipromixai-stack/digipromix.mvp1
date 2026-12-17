@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Rocket, Loader2, Copy, Check, Zap, Globe, Share2,
+  Rocket, Loader2, Copy, Check, Zap, Globe,
   Search, CheckCircle2, ChevronDown, ChevronUp, X,
   ExternalLink, Link2, Euro, Layout, Sparkles, Shield,
   Pencil, Save, Plus, RotateCcw, AlertTriangle, FileText,
@@ -9,7 +9,7 @@ import {
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { invokeFunction, supabase } from '../../lib/supabase'
-import { formatDecimal } from '../../lib/utils'
+import { formatDecimal, formatShortDate } from '../../lib/utils'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMetaIntegration, useGoogleAdsIntegration, minDailyForCurrency, currencySymbol } from '../../hooks/useAdIntegrations'
 import { useClients } from '../../hooks/useClients'
@@ -61,10 +61,13 @@ interface Props {
 type Step = 'generate' | 'preview' | 'posted'
 
 const CHANNELS = [
-  { id: 'google',    label: 'Google Ads',  icon: Search, color: 'text-blue-600'   },
-  { id: 'meta',      label: 'Meta Ads',    icon: Globe,  color: 'text-indigo-600' },
-  { id: 'instagram', label: 'Instagram',   icon: Share2, color: 'text-pink-600'   },
+  { id: 'google', label: 'Google Ads', icon: Search, color: 'text-blue-600'   },
+  { id: 'meta',   label: 'Meta Ads',   icon: Globe,  color: 'text-indigo-600' },
 ]
+
+function sanitizeChannels(channels: string[] | null | undefined): string[] {
+  return (channels ?? []).filter(c => c !== 'instagram')
+}
 
 const META_OBJECTIVES = [
   { id: 'OUTCOME_TRAFFIC',    label: 'Traffic — Link clicks to your landing page' },
@@ -225,22 +228,22 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
 
   const metaReady = !!metaIntegration && !metaExpired
   const googleReady = !!googleIntegration && !googleExpired
-  const defaultChannels = counterHint?.channels?.length
-    ? counterHint.channels
+  const sanitizedHintChannels = sanitizeChannels(counterHint?.channels)
+  const defaultChannels = sanitizedHintChannels.length
+    ? sanitizedHintChannels
     : [metaIntegration ? 'meta' : null, googleIntegration ? 'google' : null].filter(Boolean) as string[]
   const initialChannels = defaultChannels.length > 0 ? defaultChannels : ['meta']
   const recommendedMetaBudget = Math.max(minDailyForCurrency(metaIntegration?.currency) * 5, 5)
-  const initialBudget = String(
-    initialCampaign?.daily_budget ?? counterHint?.budget ?? opportunityHint?.recommended_budget ?? recommendedMetaBudget,
-  )
+  const initialBudget = String(initialCampaign?.daily_budget ?? recommendedMetaBudget)
 
   const [step, setStep]               = useState<Step>(initialCampaign ? 'preview' : 'generate')
   const [loading, setLoading]         = useState(false)
   const [error, setError]             = useState<string | null>(null)
   const [campaign, setCampaign]       = useState<Campaign | null>(initialCampaign)
-  const [selectedChannels, setSelectedChannels] = useState<string[]>(
-    initialCampaign?.channels?.length ? initialCampaign.channels : initialChannels,
-  )
+  const [selectedChannels, setSelectedChannels] = useState<string[]>(() => {
+    const clean = sanitizeChannels(initialCampaign?.channels)
+    return clean.length ? clean : initialChannels
+  })
   const [posting, setPosting]         = useState(false)
   const [landingUrl, setLandingUrl]   = useState(
     initialCampaign?.landing_page_url || (initialCampaign?.slug ? `${window.location.origin}/lp/${initialCampaign.slug}` : ''),
@@ -288,7 +291,9 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
   const [targetRadiusKm, setTargetRadiusKm] = useState(String(initialCampaign?.target_radius_km ?? 25))
   const [ageMin, setAgeMin]                 = useState(String(initialCampaign?.target_age_min ?? 18))
   const [ageMax, setAgeMax]                 = useState(String(initialCampaign?.target_age_max ?? 65))
-  const [metaObjective, setMetaObjective]   = useState(initialCampaign?.meta_objective ?? 'OUTCOME_TRAFFIC')
+  const [metaObjective, setMetaObjective]   = useState(
+    initialCampaign?.meta_objective === 'OUTCOME_ENGAGEMENT' ? 'OUTCOME_TRAFFIC' : (initialCampaign?.meta_objective ?? 'OUTCOME_TRAFFIC'),
+  )
   // Mandatory review checkbox replacing forced-edit check (Item 2)
   const [reviewedAdText, setReviewedAdText] = useState(false)
   // Confirm "Save as draft or discard?" when closing an unposted draft (Item 10)
@@ -302,8 +307,9 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
       meta:   metaReady ? 'self' : 'managed',
       google: googleReady ? 'self' : 'managed',
     })
-    const ch = counterHint?.channels?.length
-      ? counterHint.channels
+    const sanitizedHint = sanitizeChannels(counterHint?.channels)
+    const ch = sanitizedHint.length
+      ? sanitizedHint
       : [metaIntegration ? 'meta' : null, googleIntegration ? 'google' : null].filter(Boolean) as string[]
     const resolvedChannels = ch.length > 0 ? ch : ['meta']
 
@@ -313,7 +319,8 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
       setTemplate(initialCampaign.template ?? 'default')
       setClientId(initialCampaign.client_id ?? '')
       setDailyBudget(String(initialCampaign.daily_budget ?? recommendedMetaBudget))
-      setSelectedChannels(initialCampaign.channels?.length ? initialCampaign.channels : resolvedChannels)
+      const cleanInitChannels = sanitizeChannels(initialCampaign.channels)
+      setSelectedChannels(cleanInitChannels.length ? cleanInitChannels : resolvedChannels)
       setLandingUrl(
         initialCampaign.landing_page_url ||
         (initialCampaign.slug ? `${window.location.origin}/lp/${initialCampaign.slug}` : ''),
@@ -323,13 +330,18 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
       setTargetRadiusKm(String(initialCampaign.target_radius_km ?? 25))
       setAgeMin(String(initialCampaign.target_age_min ?? 18))
       setAgeMax(String(initialCampaign.target_age_max ?? 65))
-      setMetaObjective(initialCampaign.meta_objective ?? 'OUTCOME_TRAFFIC')
+      setPostMode('new')
+      setMetaObjective(
+        initialCampaign.meta_objective === 'OUTCOME_ENGAGEMENT'
+          ? 'OUTCOME_TRAFFIC'
+          : (initialCampaign.meta_objective ?? 'OUTCOME_TRAFFIC'),
+      )
       setReviewedAdText(false)
       return
     }
     if (step === 'generate') {
       setSelectedChannels(resolvedChannels)
-      setDailyBudget(String(counterHint?.budget ?? opportunityHint?.recommended_budget ?? recommendedMetaBudget))
+      setDailyBudget(String(recommendedMetaBudget))
       setTargetCity(profile?.city ?? '')
       setTargetCountry(inferCountryFromWebsite(profile?.website_url))
     }
@@ -529,7 +541,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
     setClientId(''); setImageUrl(''); setInsights(null)
     setTopic(''); setAudience('')
     setEditing(false); setDraft(null); setEditSaved(false)
-    setPostMode('new'); setSelectedPostId(''); setPostsError(null)
+    setPostMode('new'); setSelectedPostId(''); setPostsError(null); setMetaObjective('OUTCOME_TRAFFIC')
     setDsaEditing(false)
     setReviewedAdText(false); setConfirmCloseOpen(false)
     setLaunchModes({ meta: metaReady ? 'self' : 'managed', google: googleReady ? 'self' : 'managed' })
@@ -683,6 +695,11 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
       }
 
       const usingExistingPost = metaWillLaunch && launchModes.meta === 'self' && postMode === 'existing'
+      if (metaWillLaunch && metaObjective === 'OUTCOME_ENGAGEMENT' && !usingExistingPost) {
+        setError('Engagement objective is only for promoting an existing Facebook Page post. Switch objective to "Traffic — Link clicks" or select "Use an existing post".')
+        setPosting(false)
+        return
+      }
       if (usingExistingPost && !selectedPostId) {
         setError('Please select a published Facebook Page post to promote, or switch back to "Create new ad".')
         setPosting(false)
@@ -925,7 +942,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                 </p>
               </div>
               <div className="flex items-center gap-2 pt-1 border-t border-primary/10">
-                <span className="text-[10px] font-mono font-semibold text-primary">{counterHint.budget} €/day</span>
+                <span className="text-[10px] font-mono font-semibold text-primary">€{counterHint.budget}/day</span>
                 <span className="text-gray-300">·</span>
                 <span className="text-[10px] text-primary font-semibold">{counterHint.channels.map(c => c === 'meta' ? 'Meta' : 'Google').join(' + ')}</span>
                 <span className="ml-auto text-[9px] text-on-surface-variant italic">AI will enrich this →</span>
@@ -949,7 +966,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                 {opportunityHint.recommended_budget != null && (
                   <div className="bg-white/70 rounded-lg p-2 text-center">
                     <div className="text-[9px] uppercase tracking-wide text-gray-400 mb-0.5">Recommended budget</div>
-                    <div className="text-sm font-bold text-gray-900">{opportunityHint.recommended_budget} €/day</div>
+                    <div className="text-sm font-bold text-gray-900">€{opportunityHint.recommended_budget}/day</div>
                   </div>
                 )}
                 {opportunityHint.expected_leads != null && (
@@ -961,13 +978,13 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                 {opportunityHint.estimated_cpc != null && (
                   <div className="bg-white/70 rounded-lg p-2 text-center">
                     <div className="text-[9px] uppercase tracking-wide text-gray-400 mb-0.5">Est. CPC</div>
-                    <div className="text-sm font-bold text-gray-900">{formatDecimal(opportunityHint.estimated_cpc)} €</div>
+                    <div className="text-sm font-bold text-gray-900">€{formatDecimal(opportunityHint.estimated_cpc)}</div>
                   </div>
                 )}
                 {opportunityHint.estimated_cpl != null && (
                   <div className="bg-white/70 rounded-lg p-2 text-center">
                     <div className="text-[9px] uppercase tracking-wide text-gray-400 mb-0.5">Est. CPL</div>
-                    <div className="text-sm font-bold text-gray-900">{formatDecimal(opportunityHint.estimated_cpl)} €</div>
+                    <div className="text-sm font-bold text-gray-900">€{formatDecimal(opportunityHint.estimated_cpl)}</div>
                   </div>
                 )}
               </div>
@@ -1029,7 +1046,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
               <div className="flex items-center gap-1.5 mb-2">
                 <Sparkles size={12} className="text-violet-600" />
                 <span className="text-[10px] font-bold uppercase tracking-wider text-secondary">
-                  AI Budget Prediction — 7-day outlook (@ {formatDecimal(Number(dailyBudget) || campaign.daily_budget || 10, 0)} {currencySymbol(metaIntegration?.currency)}/day)
+                  AI Budget Prediction — 7-day outlook (@ {currencySymbol(metaIntegration?.currency)}{formatDecimal(Number(dailyBudget) || campaign.daily_budget || 10, 0)}/day)
                 </span>
                 {campaign.confidence_score != null && (
                   <span className="ml-auto text-[10px] text-violet-600 font-semibold">
@@ -1053,13 +1070,13 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                 {campaign.predicted_cpc != null && (
                   <div className="bg-white/70 rounded-lg p-2 text-center">
                     <div className="text-[9px] uppercase tracking-wide text-gray-400 mb-0.5">Est. CPC</div>
-                    <div className="text-sm font-bold text-gray-900">{formatDecimal(campaign.predicted_cpc)} €</div>
+                    <div className="text-sm font-bold text-gray-900">€{formatDecimal(campaign.predicted_cpc)}</div>
                   </div>
                 )}
                 {campaign.predicted_cpl != null && (
                   <div className="bg-white/70 rounded-lg p-2 text-center">
                     <div className="text-[9px] uppercase tracking-wide text-gray-400 mb-0.5">Est. cost/lead</div>
-                    <div className="text-sm font-bold text-gray-900">{formatDecimal(campaign.predicted_cpl)} €</div>
+                    <div className="text-sm font-bold text-gray-900">€{formatDecimal(campaign.predicted_cpl)}</div>
                   </div>
                 )}
               </div>
@@ -1180,7 +1197,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
               {/* Social Copy */}
               <div>
                 <label className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1 block">
-                  Social Post (Instagram / Facebook)
+                  Social Post (Facebook)
                 </label>
                 <textarea
                   rows={3}
@@ -1277,7 +1294,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
               {/* Meta Ad text + live Facebook preview (when creating new ad) */}
               <div className="rounded-xl border border-indigo-200 bg-indigo-tint/40 p-3 space-y-2.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
-                  <Globe size={11} /> Meta Ad (Facebook &amp; Instagram)
+                  <Globe size={11} /> Meta Ad (Facebook)
                 </p>
                 <Field label="Primary Text" value={campaign.social_copy || campaign.ad_copy} multiline />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1457,7 +1474,12 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                     mode={launchModes.meta ?? 'managed'}
                     pageName={metaIntegration?.page_name}
                     accountName={metaIntegration?.account_name ?? metaIntegration?.account_id}
-                    onChange={mode => setLaunchModes(prev => ({ ...prev, meta: mode }))}
+                    onChange={mode => {
+                      setLaunchModes(prev => ({ ...prev, meta: mode }))
+                      if (mode === 'managed' && metaObjective === 'OUTCOME_ENGAGEMENT') {
+                        setMetaObjective('OUTCOME_TRAFFIC')
+                      }
+                    }}
                   />
 
                   {/* Targeting & objective controls (Item 3) */}
@@ -1471,9 +1493,11 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                           onChange={e => setMetaObjective(e.target.value)}
                           className="w-full bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/30"
                         >
-                          {META_OBJECTIVES.map(o => (
-                            <option key={o.id} value={o.id}>{o.label}</option>
-                          ))}
+                          {META_OBJECTIVES
+                            .filter(o => (launchModes.meta === 'self' && postMode === 'existing') || o.id !== 'OUTCOME_ENGAGEMENT')
+                            .map(o => (
+                              <option key={o.id} value={o.id}>{o.label}</option>
+                            ))}
                         </select>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1670,11 +1694,14 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                 return (u.protocol === 'https:' || u.protocol === 'http:') && !/example\.com$/i.test(u.hostname)
               } catch { return false }
             })()
-            const showError = landingUrl.length > 0 && !isValid
+            const landingUrlRequired = !(metaSelected && launchModes.meta === 'self' && postMode === 'existing' && !googleSelected)
+            const showError = landingUrlRequired && landingUrl.length > 0 && !isValid
             return (
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1">
-                  Landing page URL <span className="text-red-500 font-normal">(required)</span>
+                  Landing page URL {landingUrlRequired
+                    ? <span className="text-red-500 font-normal">(required)</span>
+                    : <span className="text-gray-400 font-normal">(optional for existing post)</span>}
                 </label>
                 <input
                   type="url"
@@ -1717,7 +1744,10 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                 <div className="flex rounded-lg border border-gray-200 bg-white overflow-hidden text-xs">
                   <button
                     type="button"
-                    onClick={() => setPostMode('new')}
+                    onClick={() => {
+                      setPostMode('new')
+                      if (metaObjective === 'OUTCOME_ENGAGEMENT') setMetaObjective('OUTCOME_TRAFFIC')
+                    }}
                     className={`px-2.5 py-1 font-medium transition-colors ${postMode === 'new' ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-50'}`}
                   >
                     Create new ad
@@ -1782,7 +1812,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                                   )}
                                 </div>
                                 <p className="text-[10px] text-gray-400 mt-0.5">
-                                  {post.created_time ? new Date(post.created_time).toLocaleDateString('de-DE') : post.id} · ID {post.id}
+                                  {post.created_time ? formatShortDate(post.created_time) : post.id} · ID {post.id}
                                 </p>
                               </div>
                             </button>
@@ -2019,17 +2049,6 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
                 {selectedChannels.filter(ch => (ch === 'meta' && launchModes.meta === 'managed') || (ch === 'google' && launchModes.google === 'managed')).map(ch => ch === 'meta' ? 'Meta' : 'Google').join(' + ')} within 24 hours.
                 You'll get a confirmation email once it's live.
               </p>
-            </div>
-          )}
-
-          {/* Manual channels (instagram-only or other channels not auto-launched) */}
-          {selectedChannels.some(ch => ch === 'instagram') && (
-            <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 text-left">
-              <p className="text-xs font-semibold text-gray-600 mb-2">Manual upload</p>
-              <div className="flex items-center gap-2 text-sm text-gray-600 py-0.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-gray-400 shrink-0" />
-                Copy the headline + ad copy above into Instagram
-              </div>
             </div>
           )}
 

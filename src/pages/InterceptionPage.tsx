@@ -175,7 +175,7 @@ function CampaignSignalRow({
               Est. Leads
               <InfoTooltip title="How Estimated Leads are calculated">
                 {econ
-                  ? <>Range around the opportunity score's estimate ({econ.leads}) for a weekly budget of {econ.weeklyBudget?.toLocaleString('de-DE') ?? '—'} € in {industry}. Same figure as on the Opportunities page. Becomes Actual Leads once the campaign runs.</>
+                  ? <>Range around the opportunity score's estimate ({econ.leads}) for a weekly budget of €{econ.weeklyBudget?.toLocaleString('en-US') ?? '—'} in {industry}. Same figure as on the Opportunities page. Becomes Actual Leads once the campaign runs.</>
                   : <>This signal has not been scored as an opportunity yet, so there is no estimate.</>}
               </InfoTooltip>
             </p>
@@ -185,10 +185,10 @@ function CampaignSignalRow({
             <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-0.5 flex items-center gap-1">
               Est. Revenue
               <InfoTooltip title="How Estimated Revenue is calculated">
-                Estimated Leads ({econ?.leads ?? '—'}) × your configured Value Per Lead ({valuePerLead} €, set in Settings).
+                Estimated Leads ({econ?.leads ?? '—'}) × your configured Value Per Lead (€{valuePerLead}, set in Settings).
               </InfoTooltip>
             </p>
-            <p className="font-mono text-sm font-bold text-on-surface">{econ ? `${econ.value.toLocaleString('de-DE')} €` : '—'}</p>
+            <p className="font-mono text-sm font-bold text-on-surface">{econ ? `€${econ.value.toLocaleString('en-US')}` : '—'}</p>
           </div>
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-0.5 flex items-center gap-1">
@@ -197,7 +197,7 @@ function CampaignSignalRow({
                 Estimated cost-per-click from the opportunity score (industry benchmark for {industry}, adjusted for this signal).
               </InfoTooltip>
             </p>
-            <p className="font-mono text-sm font-bold text-on-surface">{econ?.cpc != null ? `${econ.cpc.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : '—'}</p>
+            <p className="font-mono text-sm font-bold text-on-surface">{econ?.cpc != null ? `€${econ.cpc.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}</p>
           </div>
         </div>
         <SourceTag source="benchmark" className="mt-2" />
@@ -379,7 +379,7 @@ export function InterceptionPage() {
               industry: opp.industry,
             } : undefined}
             counterHint={{
-              budget:      opp?.recommended_budget ?? fallbackBudget,
+              budget:      fallbackBudget,
               channels:    connectedChannels.length > 0 ? connectedChannels : ['meta'],
               headline:    targetHeadlines[0],
               primaryText: genPrimaryText(interceptTarget),

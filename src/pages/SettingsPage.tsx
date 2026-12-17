@@ -49,6 +49,41 @@ export function SettingsPage() {
   const isOwner = role === 'owner' && (!businessId || businessId === user?.id)
   const [exportResult, setExportResult] = useState<{ download_url: string; expires_at: string } | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+  const [changingPassword, setChangingPassword] = useState(false)
+
+  const hasEmailProvider =
+    user?.app_metadata?.provider === 'email' ||
+    (Array.isArray(user?.app_metadata?.providers) && user.app_metadata.providers.includes('email')) ||
+    (user?.identities?.some((i) => i.provider === 'email') ?? false)
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setPasswordError('')
+    if (newPassword.length < 8) {
+      setPasswordError('Password must be at least 8 characters')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Passwords do not match')
+      return
+    }
+    setChangingPassword(true)
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword })
+      if (error) {
+        setPasswordError(error.message)
+      } else {
+        setNewPassword('')
+        setConfirmPassword('')
+        toast('Password updated', 'success')
+      }
+    } finally {
+      setChangingPassword(false)
+    }
+  }
 
   const handleExportAllData = async () => {
     setExporting(true)
@@ -415,7 +450,7 @@ export function SettingsPage() {
           </label>
           <div className="text-xs text-gray-400 bg-gray-50 rounded-lg p-3 space-y-1">
             <p className="font-medium text-gray-600">Payload format (JSON POST):</p>
-            <pre className="font-mono text-gray-500 whitespace-pre-wrap">{`{ "change_type": "promotion", "severity": "high",\n  "title": "...", "description": "...",\n  "competitor": "Stripe", "url": "stripe.com/pricing",\n  "detected_at": "2024-..." }`}</pre>
+            <pre className="font-mono text-gray-500 whitespace-pre-wrap">{`{ "change_type": "promotion", "severity": "high",\n  "title": "...", "description": "...",\n  "competitor": "Stripe", "url": "stripe.com/pricing",\n  "detected_at": "2026-12-17T10:30:00Z" }`}</pre>
           </div>
           <Button onClick={() => updatePrefs.mutate()} loading={updatePrefs.isPending}>
             Save webhook
@@ -454,10 +489,45 @@ export function SettingsPage() {
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
                 >
                   <ExternalLink size={12} />
-                  Download ZIP (expires {new Date(exportResult.expires_at).toLocaleString()})
+                  Download ZIP (expires {new Date(exportResult.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })})
                 </a>
               )}
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {hasEmailProvider && (
+        <Card>
+          <CardHeader>
+            <h2 className="text-sm font-semibold text-gray-900">Change Password</h2>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Update the password for your email sign-in ({user?.email})
+            </p>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleChangePassword} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="New password"
+                  id="new_password"
+                  type="password"
+                  placeholder="At least 8 characters"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+                <Input
+                  label="Confirm new password"
+                  id="confirm_new_password"
+                  type="password"
+                  placeholder="Repeat password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              </div>
+              {passwordError && <p className="text-sm text-red-600">{passwordError}</p>}
+              <Button type="submit" loading={changingPassword}>Update password</Button>
+            </form>
           </CardContent>
         </Card>
       )}

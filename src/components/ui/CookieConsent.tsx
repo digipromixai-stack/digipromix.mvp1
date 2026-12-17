@@ -3,7 +3,7 @@
  * Shows once on first visit. Stores preference in localStorage.
  */
 import { useState, useEffect } from 'react'
-import { Cookie, X } from 'lucide-react'
+import { Cookie } from 'lucide-react'
 
 const STORAGE_KEY = 'digipromix_cookie_consent'
 const OPEN_SETTINGS_EVENT = 'digipromix:open-cookie-settings'
@@ -52,9 +52,9 @@ export function CookieConsent() {
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={decline}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border border-border-subtle text-on-surface-variant hover:border-primary/30 hover:text-on-surface transition-colors"
+            className="text-xs px-4 py-1.5 rounded-lg bg-primary hover:opacity-90 text-white font-semibold transition-colors shadow-soft"
           >
-            <X size={11} /> Decline
+            Decline
           </button>
           <button
             onClick={accept}

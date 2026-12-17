@@ -13,7 +13,7 @@ import { Button } from '../components/ui/Button'
 import { Spinner } from '../components/ui/Spinner'
 import { SourceTag } from '../components/ui/MetricMeta'
 import { useToast } from '../components/ui/Toast'
-import { formatDecimal, timeAgo } from '../lib/utils'
+import { formatDecimal, formatInteger, timeAgo } from '../lib/utils'
 import type { CampaignStatus } from '../types/database.types'
 
 const STATUS_BADGES: Record<CampaignStatus, { label: string; cls: string }> = {
@@ -77,7 +77,6 @@ export function CampaignDetailPage() {
   }
 
   const badge = STATUS_BADGES[campaign.status] ?? STATUS_BADGES.draft
-  const fmt = (n: number) => n >= 1000 ? `${formatDecimal(n / 1000, 1)}k` : String(Math.round(n))
   const isMeta = !!campaign.meta_campaign_id
   const isGoogle = !!campaign.google_campaign_id
   const platformLabel = [isMeta && 'Meta Ads', isGoogle && 'Google Ads'].filter(Boolean).join(' + ') || 'Meta Ads'
@@ -299,13 +298,13 @@ export function CampaignDetailPage() {
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
             {[
-              { label: 'Impressions', value: metrics?.has_data ? fmt(metrics.total_impressions) : '0', color: 'text-on-surface' },
-              { label: 'Reach',       value: metrics?.has_data ? fmt(metrics.total_reach) : '0',       color: 'text-on-surface' },
-              { label: 'Clicks',      value: metrics?.has_data ? fmt(metrics.total_clicks) : '0',      color: 'text-primary' },
-              { label: 'Spend',       value: `${formatDecimal(metrics?.has_data ? metrics.total_spend : 0)} ${sym}`, color: 'text-on-surface' },
-              { label: 'CTR',         value: `${formatDecimal(metrics?.has_data && metrics.avg_ctr != null ? metrics.avg_ctr : 0, 2)} %`, color: 'text-success' },
-              { label: 'CPC',         value: `${formatDecimal(metrics?.has_data && metrics.avg_cpc != null ? metrics.avg_cpc : 0)} ${sym}`, color: 'text-on-surface' },
-              { label: 'Conversions', value: metrics?.has_data ? fmt(metrics.total_conversions) : '0', color: 'text-primary' },
+              { label: 'Impressions', value: metrics?.has_data ? formatInteger(metrics.total_impressions) : '0', color: 'text-on-surface' },
+              { label: 'Reach',       value: metrics?.has_data ? formatInteger(metrics.total_reach) : '0',       color: 'text-on-surface' },
+              { label: 'Link clicks', value: metrics?.has_data ? formatInteger(metrics.total_clicks) : '0',      color: 'text-primary' },
+              { label: 'Spend',       value: `${sym}${formatDecimal(metrics?.has_data ? metrics.total_spend : 0)}`, color: 'text-on-surface' },
+              { label: 'CTR',         value: `${formatDecimal(metrics?.has_data && metrics.avg_ctr != null ? metrics.avg_ctr : 0, 2)}%`, color: 'text-success' },
+              { label: 'CPC',         value: `${sym}${formatDecimal(metrics?.has_data && metrics.avg_cpc != null ? metrics.avg_cpc : 0)}`, color: 'text-on-surface' },
+              { label: 'Conversions', value: metrics?.has_data ? formatInteger(metrics.total_conversions) : '0', color: 'text-primary' },
             ].map(item => (
               <div key={item.label} className="bg-surface-container-low border border-border-subtle rounded-xl p-3 text-center">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">{item.label}</p>
