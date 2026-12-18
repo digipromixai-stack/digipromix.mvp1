@@ -330,11 +330,20 @@ Deno.serve(async (req) => {
 
     // ── SYNC CREATIVE (detect existing Page post vs AI link ad) ─────────────
     if (action === 'sync_creative') {
-      const creativeFields = 'id,name,creative{id,name,object_story_id,effective_object_story_id,object_story_spec,body,image_url,thumbnail_url}'
-      const campRes = await metaGet<MetaCampaignReadback>(
-        `/${metaCampaignId}?fields=id,account_id,ads{${creativeFields}}`,
+      const fullCreativeFields = 'id,name,creative{id,name,object_story_id,effective_object_story_id,object_story_spec,body,image_url,thumbnail_url}'
+      const safeCreativeFields = 'id,name,creative{id,name,effective_object_story_id,object_story_spec,body,image_url,thumbnail_url}'
+      let usedFields = fullCreativeFields
+      let campRes = await metaGet<MetaCampaignReadback>(
+        `/${metaCampaignId}?fields=id,account_id,ads{${usedFields}}`,
         token,
       )
+      if (campRes.error && /object_story_id|nonexisting field/i.test(campRes.error.message ?? '')) {
+        usedFields = safeCreativeFields
+        campRes = await metaGet<MetaCampaignReadback>(
+          `/${metaCampaignId}?fields=id,account_id,ads{${usedFields}}`,
+          token,
+        )
+      }
       if (campRes.error) {
         if (isTokenExpired(campRes.error)) {
           await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
@@ -346,7 +355,7 @@ Deno.serve(async (req) => {
       const ads = campRes.ads?.data ?? []
       let targetAd = ads.find((a) => a.id === metaAdId) ?? ads[0] ?? null
       if (!targetAd && metaAdId) {
-        const adRes = await metaGet<MetaNodeReadback>(`/${metaAdId}?fields=${creativeFields}`, token)
+        const adRes = await metaGet<MetaNodeReadback>(`/${metaAdId}?fields=${usedFields}`, token)
         if (!adRes.error && adRes.id) targetAd = adRes
       }
 
@@ -371,7 +380,9 @@ Deno.serve(async (req) => {
           : { pageToken: token, pageName: (integration.page_name as string | null) ?? null, pagePicture: null }
         const postData = await fetchMetaPagePost(candidateStoryId, pageInfo.pageToken, !explicitStoryId)
 
-        const isExistingPost = (!!explicitStoryId && !hasStorySpec) || (!hasStorySpec && postData.is_published === true)
+        const isExistingPost =
+          !hasStorySpec &&
+          (!!explicitStoryId || postData.is_published === true || campaign.meta_objective === 'OUTCOME_ENGAGEMENT')
         if (isExistingPost) {
           const message = typeof postData.message === 'string'
             ? postData.message
