@@ -1,5 +1,6 @@
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { META_GRAPH } from './config.ts'
+import { updateCampaignWithColumnFallback } from './metaPost.ts'
 
 /**
  * Best-effort permission revocation on Meta (`DELETE /me/permissions`).
@@ -92,17 +93,27 @@ export async function deleteLocalMetaData(admin: SupabaseClient, userId: string)
     if (!hasMetaChannel && !hasMetaIds) continue
 
     const filteredChannels = ch.filter((x) => x !== 'meta' && x !== 'instagram')
-    await admin
-      .from('campaigns')
-      .update({
-        meta_campaign_id: null,
-        meta_adset_id: null,
-        meta_ad_id: null,
-        meta_effective_status: null,
-        meta_error: null,
-        channels: filteredChannels,
-      })
-      .eq('id', c.id)
+    await updateCampaignWithColumnFallback(admin, String(c.id), {
+      meta_campaign_id: null,
+      meta_adset_id: null,
+      meta_ad_id: null,
+      meta_effective_status: null,
+      meta_error: null,
+      meta_account_id: null,
+      meta_creative_source: null,
+      meta_post_id: null,
+      meta_post_message: null,
+      meta_post_image_url: null,
+      meta_post_permalink: null,
+      meta_post_created_time: null,
+      channels: filteredChannels,
+    }, [
+      [
+        'meta_account_id', 'meta_creative_source', 'meta_post_id',
+        'meta_post_message', 'meta_post_image_url', 'meta_post_permalink', 'meta_post_created_time',
+      ],
+      ['meta_effective_status'],
+    ])
 
     await admin
       .from('campaign_embeddings')

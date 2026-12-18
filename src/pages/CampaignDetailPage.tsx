@@ -1,19 +1,21 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, RefreshCw, Play, Pause, Trash2, Rocket, Globe,
   Search, Link2, Copy, ExternalLink, Target, Users, AlertTriangle, CheckCircle2,
 } from 'lucide-react'
-import { useCampaigns, useUpdateCampaignStatus, useSyncMetaCampaignStatus, useDeleteCampaign, useUpdateCampaignBudget } from '../hooks/useCampaigns'
+import { useCampaigns, useUpdateCampaignStatus, useSyncMetaCampaignStatus, useDeleteCampaign, useUpdateCampaignBudget, useMetaAdCreative } from '../hooks/useCampaigns'
 import { useCampaignMetrics, useRefreshCampaignMetrics } from '../hooks/useCampaignMetrics'
 import { useMetaIntegration, useCampaignCurrencySymbol } from '../hooks/useAdIntegrations'
 import { CampaignModal } from '../components/campaigns/CampaignModal'
+import { FacebookAdPreview } from '../components/campaigns/FacebookAdPreview'
 import { Modal } from '../components/ui/Modal'
 import { Button } from '../components/ui/Button'
 import { Spinner } from '../components/ui/Spinner'
 import { SourceTag } from '../components/ui/MetricMeta'
 import { useToast } from '../components/ui/Toast'
-import { formatDecimal, formatInteger, timeAgo } from '../lib/utils'
+import { buildMetaAdsManagerUrl, formatDecimal, formatInteger, formatShortDate, isExistingMetaPostCampaign, timeAgo } from '../lib/utils'
 import type { CampaignStatus } from '../types/database.types'
 
 const STATUS_BADGES: Record<CampaignStatus, { label: string; cls: string }> = {
@@ -33,14 +35,16 @@ const OBJECTIVE_LABELS: Record<string, string> = {
 export function CampaignDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const qc = useQueryClient()
   const { toast } = useToast()
 
   const { data: campaigns = [], isLoading } = useCampaigns()
   const campaign = campaigns.find(c => c.id === id) ?? null
 
-  const { metaIntegration } = useMetaIntegration()
+  const { metaIntegration, isConnected: isMetaConnected } = useMetaIntegration()
   const sym = useCampaignCurrencySymbol(campaign ?? {})
   const { data: metrics, isLoading: metricsLoading } = useCampaignMetrics(campaign?.id)
+  const { data: creativeData, isLoading: creativeLoading } = useMetaAdCreative(campaign, isMetaConnected)
   const { mutate: refreshMetrics, isPending: refreshing } = useRefreshCampaignMetrics()
   const { mutate: syncMetaStatus, isPending: syncingMetaStatus } = useSyncMetaCampaignStatus()
   const { mutate: updateStatus, isPending: updatingStatus } = useUpdateCampaignStatus()
@@ -53,6 +57,7 @@ export function CampaignDetailPage() {
   const [budgetVal, setBudgetVal] = useState('')
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null)
   const [activationError, setActivationError] = useState<string | null>(null)
+  const [brokenImageUrl, setBrokenImageUrl] = useState<string | null>(null)
 
   if (isLoading) {
     return (
@@ -80,11 +85,24 @@ export function CampaignDetailPage() {
   const isMeta = !!campaign.meta_campaign_id
   const isGoogle = !!campaign.google_campaign_id
   const platformLabel = [isMeta && 'Meta Ads', isGoogle && 'Google Ads'].filter(Boolean).join(' + ') || 'Meta Ads'
-  const actNumericId = metaIntegration?.account_id?.replace(/^act_/, '') ?? ''
-  const adsManagerUrl = campaign.meta_campaign_id
-    ? `https://adsmanager.facebook.com/adsmanager/manage/campaigns?${actNumericId ? `act=${encodeURIComponent(actNumericId)}&` : ''}selected_campaign_ids=${encodeURIComponent(campaign.meta_campaign_id)}`
-    : null
+  const adsManagerUrl = buildMetaAdsManagerUrl(
+    campaign.meta_account_id ?? creativeData?.meta_account_id ?? metaIntegration?.account_id,
+    campaign.meta_campaign_id,
+  )
   const anyRefreshing = refreshing || syncingMetaStatus
+
+  const isExistingPost =
+    isExistingMetaPostCampaign(campaign) ||
+    !!creativeData?.is_existing_post
+  const checkingCreative =
+    isMeta && isMetaConnected && !campaign.meta_creative_source && !campaign.meta_post_id && creativeLoading
+  const postId = creativeData?.post?.id ?? campaign.meta_post_id ?? null
+  const postMessage = creativeData?.post?.message ?? campaign.meta_post_message ?? null
+  const postImageUrl = creativeData?.post?.full_picture ?? campaign.meta_post_image_url ?? null
+  const postPermalink = creativeData?.post?.permalink_url ?? campaign.meta_post_permalink ?? null
+  const postCreatedTime = creativeData?.post?.created_time ?? campaign.meta_post_created_time ?? null
+  const postPageName = creativeData?.page_name ?? metaIntegration?.page_name ?? 'Facebook Page'
+  const postPagePicture = creativeData?.page_picture ?? null
 
   const locationSummary = campaign.target_city
     ? `${campaign.target_city} (+${campaign.target_radius_km ?? 25} km, ${campaign.target_country ?? 'DE'})`
@@ -98,6 +116,9 @@ export function CampaignDetailPage() {
       syncMetaStatus(campaign.id, {
         onError: (e) => toast(`Meta status sync failed: ${(e as Error).message}`, 'error'),
       })
+      if (campaign.meta_creative_source !== 'new_ad') {
+        qc.invalidateQueries({ queryKey: ['meta_ad_creative', campaign.id, campaign.meta_campaign_id] })
+      }
     }
     refreshMetrics(campaign.id, {
       onSuccess: (r) => {
@@ -391,6 +412,12 @@ export function CampaignDetailPage() {
               <dt className="text-on-surface-variant">Objective</dt>
               <dd className="font-medium text-on-surface text-right">{objectiveSummary}</dd>
             </div>
+            {isExistingPost && (
+              <div className="flex justify-between gap-4 border-b border-border-subtle pb-2">
+                <dt className="text-on-surface-variant">Ad creative</dt>
+                <dd className="font-medium text-on-surface text-right">Existing Facebook Page post</dd>
+              </div>
+            )}
             <div className="flex justify-between gap-4 border-b border-border-subtle pb-2">
               <dt className="text-on-surface-variant">Location</dt>
               <dd className="font-medium text-on-surface text-right">{locationSummary}</dd>
@@ -435,19 +462,88 @@ export function CampaignDetailPage() {
           </h2>
 
           <div className="space-y-3 text-sm">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Meta Primary Text</p>
-              <p className="text-on-surface whitespace-pre-wrap">{campaign.social_copy || campaign.ad_copy}</p>
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Headline</p>
-              <p className="font-semibold text-on-surface">{campaign.headline}</p>
-            </div>
-            {campaign.offer && (
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Offer</p>
-                <p className="text-success font-medium">{campaign.offer}</p>
+            {checkingCreative ? (
+              <div className="flex items-center gap-2 text-xs text-on-surface-variant py-3">
+                <Spinner /> Loading Meta ad creative…
               </div>
+            ) : isExistingPost ? (
+              <>
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
+                        Selected Facebook Page Post
+                      </p>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-tint text-primary">
+                        Existing Post
+                      </span>
+                    </div>
+                    {postPermalink && (
+                      <a
+                        href={postPermalink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        View on Facebook <ExternalLink size={11} />
+                      </a>
+                    )}
+                  </div>
+                  <FacebookAdPreview
+                    pageName={postPageName}
+                    pagePicture={postPagePicture}
+                    subtitle={
+                      postCreatedTime
+                        ? `Sponsored · Existing Page Post · ${formatShortDate(postCreatedTime)}`
+                        : 'Sponsored · Existing Facebook Page Post'
+                    }
+                    primaryText={postMessage || (postImageUrl ? '' : '(Selected Facebook Page post)')}
+                    imageUrl={postImageUrl && brokenImageUrl !== postImageUrl ? postImageUrl : null}
+                    onImageError={() => setBrokenImageUrl(postImageUrl ?? null)}
+                  />
+                  {postId && (
+                    <p className="text-[11px] text-on-surface-variant font-mono">
+                      Post ID: {postId}
+                    </p>
+                  )}
+                </div>
+                {isGoogle && (
+                  <div className="pt-3 border-t border-border-subtle space-y-2.5">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">Google Search Ad Copy</p>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Headline</p>
+                      <p className="font-semibold text-on-surface">{campaign.headline}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Description</p>
+                      <p className="text-on-surface whitespace-pre-wrap">{campaign.ad_copy}</p>
+                    </div>
+                    {campaign.offer && (
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Offer</p>
+                        <p className="text-success font-medium">{campaign.offer}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Meta Primary Text</p>
+                  <p className="text-on-surface whitespace-pre-wrap">{campaign.social_copy || campaign.ad_copy}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Headline</p>
+                  <p className="font-semibold text-on-surface">{campaign.headline}</p>
+                </div>
+                {campaign.offer && (
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant mb-0.5">Offer</p>
+                    <p className="text-success font-medium">{campaign.offer}</p>
+                  </div>
+                )}
+              </>
             )}
             {campaign.slug && (
               <div className="pt-2 border-t border-border-subtle">

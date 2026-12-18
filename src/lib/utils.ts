@@ -37,3 +37,25 @@ export function formatUrl(url: string) {
     return url
   }
 }
+
+/**
+ * Build a direct Meta Ads Manager URL scoped to the campaign's ad account
+ * and pre-selecting the given Meta campaign ID.
+ */
+export function buildMetaAdsManagerUrl(
+  accountId: string | null | undefined,
+  metaCampaignId: string | null | undefined,
+): string | null {
+  if (!metaCampaignId) return null
+  const actNumericId = accountId?.replace(/^act_/, '').trim() ?? ''
+  return `https://adsmanager.facebook.com/adsmanager/manage/campaigns?${
+    actNumericId ? `act=${encodeURIComponent(actNumericId)}&` : ''
+  }selected_campaign_ids=${encodeURIComponent(metaCampaignId)}`
+}
+
+export function isExistingMetaPostCampaign(campaign: {
+  meta_creative_source?: string | null
+  meta_post_id?: string | null
+}): boolean {
+  return campaign.meta_creative_source === 'existing_post' || !!campaign.meta_post_id
+}

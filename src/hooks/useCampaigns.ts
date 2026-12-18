@@ -143,6 +143,44 @@ export function useUpdateCampaignBudget() {
   })
 }
 
+export interface MetaAdCreativeResult {
+  success?: boolean
+  is_existing_post?: boolean
+  meta_account_id?: string | null
+  page_name?: string | null
+  page_picture?: string | null
+  post?: {
+    id: string
+    message?: string | null
+    full_picture?: string | null
+    permalink_url?: string | null
+    created_time?: string | null
+  } | null
+}
+
+export function useMetaAdCreative(
+  campaign: Pick<Campaign, 'id' | 'meta_campaign_id' | 'meta_creative_source' | 'meta_post_id'> | null | undefined,
+  metaConnected: boolean,
+) {
+  const qc = useQueryClient()
+  return useQuery<MetaAdCreativeResult>({
+    queryKey: ['meta_ad_creative', campaign?.id, campaign?.meta_campaign_id],
+    queryFn: async () => {
+      const data = await callEdgeFunction('manage-meta-campaign', {
+        campaign_id: campaign!.id,
+        action: 'sync_creative',
+      }) as MetaAdCreativeResult
+      if (!campaign?.meta_creative_source || data.is_existing_post) {
+        qc.invalidateQueries({ queryKey: ['campaigns'] })
+      }
+      return data
+    },
+    enabled: !!campaign?.id && !!campaign?.meta_campaign_id && metaConnected && campaign.meta_creative_source !== 'new_ad',
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  })
+}
+
 export function useDeleteCampaign() {
   const qc = useQueryClient()
   return useMutation({

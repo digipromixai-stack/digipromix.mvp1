@@ -225,6 +225,13 @@ export interface Campaign {
   meta_campaign_id: string | null
   meta_adset_id: string | null
   meta_ad_id: string | null
+  meta_account_id?: string | null
+  meta_creative_source?: 'new_ad' | 'existing_post' | null
+  meta_post_id?: string | null
+  meta_post_message?: string | null
+  meta_post_image_url?: string | null
+  meta_post_permalink?: string | null
+  meta_post_created_time?: string | null
   meta_effective_status?: string | null
   meta_error: string | null
   google_campaign_id: string | null

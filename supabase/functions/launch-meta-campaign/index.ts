@@ -21,6 +21,7 @@ const CORS = {
 import { META_GRAPH as GRAPH, DEFAULT_COUNTRIES, DEFAULT_AGE_MIN, DEFAULT_AGE_MAX } from '../_shared/config.ts'
 import { checkAdCopy, adCopyErrorMessage } from '../_shared/adCopyCheck.ts'
 import { isEuDsaTarget, normalizeDsaValue, resolveDsaDefaults, saveDsaPerAccount } from '../_shared/metaDsa.ts'
+import { fetchMetaPagePost, fetchPageAccessInfo, updateCampaignWithColumnFallback } from '../_shared/metaPost.ts'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -255,11 +256,19 @@ Deno.serve(async (req) => {
     const reqBody = await req.json().catch(() => ({}))
     const {
       campaign_id, daily_budget_usd, landing_page_url, image_url,
-      existing_post_id, target_countries, target_city, target_radius_km,
+      existing_post_id, existing_post, target_countries, target_city, target_radius_km,
       age_min, age_max, objective, dsa_beneficiary, dsa_payor,
     } = reqBody as {
       campaign_id?: string; daily_budget_usd?: number; landing_page_url?: string; image_url?: string
-      existing_post_id?: string; target_countries?: string[]; target_city?: string; target_radius_km?: number
+      existing_post_id?: string
+      existing_post?: {
+        id?: string
+        message?: string | null
+        full_picture?: string | null
+        permalink_url?: string | null
+        created_time?: string | null
+      }
+      target_countries?: string[]; target_city?: string; target_radius_km?: number
       age_min?: number; age_max?: number; objective?: string
       dsa_beneficiary?: string; dsa_payor?: string
     }
@@ -533,9 +542,27 @@ Deno.serve(async (req) => {
     const urlTags = `utm_source=facebook&utm_medium=paid_social&utm_campaign=${campaign_id}&utm_content={{ad.id}}`
     let resolvedImage = ''
     let creativePayload: Record<string, unknown>
+    let objectStoryId: string | null = null
+    let postMessage: string | null = null
+    let postImageUrl: string | null = null
+    let postPermalink: string | null = null
+    let postCreatedTime: string | null = null
 
     if (existingPostId) {
-      const objectStoryId = existingPostId.includes('_') ? existingPostId : `${pageId}_${existingPostId}`
+      objectStoryId = existingPostId.includes('_') ? existingPostId : `${pageId}_${existingPostId}`
+      if (existing_post) {
+        postMessage = typeof existing_post.message === 'string' ? existing_post.message : null
+        postImageUrl = typeof existing_post.full_picture === 'string' ? existing_post.full_picture : null
+        postPermalink = typeof existing_post.permalink_url === 'string' ? existing_post.permalink_url : null
+        postCreatedTime = typeof existing_post.created_time === 'string' ? existing_post.created_time : null
+      } else {
+        const { pageToken } = await fetchPageAccessInfo(pageId, token)
+        const postData = await fetchMetaPagePost(objectStoryId, pageToken)
+        postMessage = typeof postData.message === 'string' ? postData.message : null
+        postImageUrl = typeof postData.full_picture === 'string' ? postData.full_picture : null
+        postPermalink = typeof postData.permalink_url === 'string' ? postData.permalink_url : null
+        postCreatedTime = typeof postData.created_time === 'string' ? postData.created_time : null
+      }
       creativePayload = {
         name:            `${campaign.campaign_name} – Creative`,
         url_tags:        urlTags,
@@ -638,39 +665,48 @@ Deno.serve(async (req) => {
 
     // ── Save IDs & targeting back to our DB ──────────────────────────────
     const dbSavePayload: Record<string, unknown> = {
-      meta_campaign_id: metaCampaignId,
-      meta_adset_id:    adSetId,
-      meta_ad_id:       ad.id,
-      meta_error:       null,
-      status:           'paused',
-      channels:         [...new Set([...((campaign.channels as string[]) ?? []), 'meta'])],
-      landing_page_url: adUrl || campaign.landing_page_url || null,
-      daily_budget:     budgetInput,
-      target_city:      targetCityRaw || null,
-      target_country:   targetCountries[0] ?? 'DE',
-      target_radius_km: targetRadiusKm,
-      target_age_min:   targetAgeMin,
-      target_age_max:   targetAgeMax,
-      meta_objective:   metaObjective,
+      meta_campaign_id:       metaCampaignId,
+      meta_adset_id:          adSetId,
+      meta_ad_id:             ad.id,
+      meta_account_id:        accountId,
+      meta_creative_source:   existingPostId ? 'existing_post' : 'new_ad',
+      meta_post_id:           objectStoryId,
+      meta_post_message:      existingPostId ? postMessage : null,
+      meta_post_image_url:    existingPostId ? postImageUrl : null,
+      meta_post_permalink:    existingPostId ? postPermalink : null,
+      meta_post_created_time: existingPostId ? postCreatedTime : null,
+      meta_error:             null,
+      status:                 'paused',
+      channels:               [...new Set([...((campaign.channels as string[]) ?? []), 'meta'])],
+      landing_page_url:       adUrl || campaign.landing_page_url || null,
+      daily_budget:           budgetInput,
+      target_city:            targetCityRaw || null,
+      target_country:         targetCountries[0] ?? 'DE',
+      target_radius_km:       targetRadiusKm,
+      target_age_min:         targetAgeMin,
+      target_age_max:         targetAgeMax,
+      meta_objective:         metaObjective,
     }
-    const { error: saveErr } = await admin.from('campaigns').update(dbSavePayload).eq('id', campaign_id)
-    if (saveErr) {
-      // Fallback if migration 024 targeting columns haven't been added yet
-      for (const col of ['target_city', 'target_country', 'target_radius_km', 'target_age_min', 'target_age_max', 'meta_objective']) {
-        delete dbSavePayload[col]
-      }
-      await admin.from('campaigns').update(dbSavePayload).eq('id', campaign_id)
-    }
+    await updateCampaignWithColumnFallback(admin, campaign_id, dbSavePayload, [
+      [
+        'meta_account_id', 'meta_creative_source', 'meta_post_id',
+        'meta_post_message', 'meta_post_image_url', 'meta_post_permalink', 'meta_post_created_time',
+      ],
+      ['target_city', 'target_country', 'target_radius_km', 'target_age_min', 'target_age_max', 'meta_objective'],
+    ])
 
     createdMetaCampaignId = null
     createdAdSetId = null
 
     return json({
-      success:          true,
-      meta_campaign_id: metaCampaignId,
-      meta_adset_id:    adSetId,
-      meta_ad_id:       ad.id,
-      message:          'Campaign created on Meta as PAUSED for review. Activate it from your app when ready to spend.',
+      success:              true,
+      meta_campaign_id:     metaCampaignId,
+      meta_adset_id:        adSetId,
+      meta_ad_id:           ad.id,
+      meta_account_id:      accountId,
+      meta_creative_source: existingPostId ? 'existing_post' : 'new_ad',
+      meta_post_id:         objectStoryId,
+      message:              'Campaign created on Meta as PAUSED for review. Activate it from your app when ready to spend.',
     })
   } catch (err) {
     if (cleanupToken && (createdMetaCampaignId || createdAdSetId)) {

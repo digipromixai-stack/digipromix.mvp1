@@ -21,7 +21,7 @@ import {
 } from '../hooks/useAiRecommendations'
 import { useCampaignMetrics, useRefreshCampaignMetrics } from '../hooks/useCampaignMetrics'
 import { useCampaignCurrencySymbol } from '../hooks/useAdIntegrations'
-import { timeAgo, formatDecimal, formatInteger } from '../lib/utils'
+import { timeAgo, formatDecimal, formatInteger, isExistingMetaPostCampaign } from '../lib/utils'
 import { SourceTag } from '../components/ui/MetricMeta'
 import type { Campaign, CampaignStatus } from '../types/database.types'
 
@@ -59,7 +59,14 @@ function GoLiveModal({
 
         <div className="bg-surface-container-low rounded-xl p-3 space-y-1 text-xs text-on-surface-variant">
           <p><span className="font-semibold text-on-surface">Campaign:</span> {campaign.campaign_name}</p>
-          {campaign.headline && <p><span className="font-semibold text-on-surface">Headline:</span> {campaign.headline}</p>}
+          {isExistingMetaPostCampaign(campaign) && !campaign.google_campaign_id ? (
+            <p className="line-clamp-2">
+              <span className="font-semibold text-on-surface">Selected Post:</span>{' '}
+              {campaign.meta_post_message || 'Promoted Facebook Page post'}
+            </p>
+          ) : (
+            campaign.headline && <p><span className="font-semibold text-on-surface">Headline:</span> {campaign.headline}</p>
+          )}
           <p><span className="font-semibold text-on-surface">Daily Budget:</span> {campaign.daily_budget ? `${sym}${campaign.daily_budget}/day` : 'Not set'}</p>
         </div>
 
@@ -538,10 +545,23 @@ function CampaignCard({
               </div>
             )}
 
-            <p className="text-sm text-on-surface mt-2 line-clamp-2 font-medium">{campaign.headline}</p>
+            {isExistingMetaPostCampaign(campaign) && !campaign.google_campaign_id ? (
+              <div className="mt-2 space-y-1">
+                <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-tint text-primary">
+                  Existing Page Post
+                </span>
+                <p className="text-sm text-on-surface line-clamp-2 font-medium">
+                  {campaign.meta_post_message || 'Promoted Facebook Page post'}
+                </p>
+              </div>
+            ) : (
+              <>
+                <p className="text-sm text-on-surface mt-2 line-clamp-2 font-medium">{campaign.headline}</p>
 
-            {campaign.offer && (
-              <p className="text-xs text-success bg-emerald-50 px-2 py-1 rounded mt-1.5 inline-block">🎯 {campaign.offer}</p>
+                {campaign.offer && (
+                  <p className="text-xs text-success bg-emerald-50 px-2 py-1 rounded mt-1.5 inline-block">🎯 {campaign.offer}</p>
+                )}
+              </>
             )}
 
             {campaign.keywords.length > 0 && (
@@ -872,7 +892,7 @@ export function CampaignsPage() {
   const q = searchQuery.trim().toLowerCase()
   const searched = q
     ? campaigns.filter(c =>
-        [c.campaign_name, c.headline, c.competitor_name, c.status, ...(c.channels ?? [])]
+        [c.campaign_name, c.headline, c.meta_post_message, c.competitor_name, c.status, ...(c.channels ?? [])]
           .some(v => (v ?? '').toLowerCase().includes(q)))
     : campaigns
   const filtered = filter === 'all' ? searched : searched.filter(c => c.status === filter)

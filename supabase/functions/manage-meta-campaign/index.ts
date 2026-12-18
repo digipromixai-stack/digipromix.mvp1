@@ -13,6 +13,12 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { META_GRAPH as GRAPH } from '../_shared/config.ts'
 import { resolveDsaDefaults } from '../_shared/metaDsa.ts'
+import {
+  fetchMetaPagePost,
+  fetchPageAccessInfo,
+  normalizeMetaAccountId,
+  updateCampaignWithColumnFallback,
+} from '../_shared/metaPost.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -35,13 +41,32 @@ interface MetaIssue {
   level?: string
 }
 
+interface MetaAdCreative {
+  id?: string
+  name?: string
+  object_story_id?: string
+  effective_object_story_id?: string
+  object_story_spec?: {
+    page_id?: string
+    link_data?: unknown
+    photo_data?: unknown
+    video_data?: unknown
+    template_data?: unknown
+  }
+  body?: string
+  image_url?: string
+  thumbnail_url?: string
+}
+
 interface MetaNodeReadback {
   id: string
+  account_id?: string
   name?: string
   status?: string
   configured_status?: string
   effective_status?: string
   issues_info?: MetaIssue[]
+  creative?: MetaAdCreative
 }
 
 interface MetaCampaignReadback extends MetaNodeReadback {
@@ -154,8 +179,8 @@ Deno.serve(async (req) => {
       daily_budget?: number
     }
     if (!campaign_id) return json({ error: 'campaign_id required' }, 400)
-    if (!['pause', 'enable', 'delete', 'update_budget', 'sync_status'].includes(action ?? '')) {
-      return json({ error: 'action must be: pause | enable | delete | update_budget | sync_status' }, 400)
+    if (!['pause', 'enable', 'delete', 'update_budget', 'sync_status', 'sync_creative'].includes(action ?? '')) {
+      return json({ error: 'action must be: pause | enable | delete | update_budget | sync_status | sync_creative' }, 400)
     }
 
     // Fetch campaign and verify caller is owner or active workspace member
@@ -214,17 +239,18 @@ Deno.serve(async (req) => {
     const errors: string[] = []
 
     const updateCampaignWithFallback = async (patch: Record<string, unknown>) => {
-      const { error } = await admin.from('campaigns').update(patch).eq('id', campaign_id)
-      if (error && 'meta_effective_status' in patch && error.message?.includes('meta_effective_status')) {
-        const retry = { ...patch }
-        delete retry.meta_effective_status
-        await admin.from('campaigns').update(retry).eq('id', campaign_id)
-      }
+      await updateCampaignWithColumnFallback(admin, campaign_id, patch, [
+        ['meta_effective_status'],
+        [
+          'meta_account_id', 'meta_creative_source', 'meta_post_id',
+          'meta_post_message', 'meta_post_image_url', 'meta_post_permalink', 'meta_post_created_time',
+        ],
+      ])
     }
 
     const fetchCampaignReadback = () =>
       metaGet<MetaCampaignReadback>(
-        `/${metaCampaignId}?fields=id,name,status,configured_status,effective_status,issues_info,adsets{id,name,status,configured_status,effective_status,issues_info},ads{id,name,status,configured_status,effective_status,issues_info}`,
+        `/${metaCampaignId}?fields=id,account_id,name,status,configured_status,effective_status,issues_info,adsets{id,name,status,configured_status,effective_status,issues_info},ads{id,name,status,configured_status,effective_status,issues_info}`,
         token,
       )
 
@@ -302,6 +328,106 @@ Deno.serve(async (req) => {
       return json({ success: true, message: `Budget updated to ${daily_budget}/day on Meta and in app.` })
     }
 
+    // ── SYNC CREATIVE (detect existing Page post vs AI link ad) ─────────────
+    if (action === 'sync_creative') {
+      const creativeFields = 'id,name,creative{id,name,object_story_id,effective_object_story_id,object_story_spec,body,image_url,thumbnail_url}'
+      const campRes = await metaGet<MetaCampaignReadback>(
+        `/${metaCampaignId}?fields=id,account_id,ads{${creativeFields}}`,
+        token,
+      )
+      if (campRes.error) {
+        if (isTokenExpired(campRes.error)) {
+          await admin.from('ad_integrations').update({ is_active: false }).eq('id', integration.id)
+          return json({ success: false, error: 'Meta token expired. Please reconnect in Settings.' }, 401)
+        }
+        return json({ success: false, error: formatMetaErr('Failed to read creative from Meta', campRes.error) }, 400)
+      }
+
+      const ads = campRes.ads?.data ?? []
+      let targetAd = ads.find((a) => a.id === metaAdId) ?? ads[0] ?? null
+      if (!targetAd && metaAdId) {
+        const adRes = await metaGet<MetaNodeReadback>(`/${metaAdId}?fields=${creativeFields}`, token)
+        if (!adRes.error && adRes.id) targetAd = adRes
+      }
+
+      const creative = targetAd?.creative
+      const resolvedAccountId = normalizeMetaAccountId(campRes.account_id) ?? (integration.account_id as string | null) ?? null
+      const spec = creative?.object_story_spec
+      const hasStorySpec = !!(spec && (spec.link_data || spec.photo_data || spec.video_data || spec.template_data))
+      const explicitStoryId = typeof creative?.object_story_id === 'string' && creative.object_story_id.trim()
+        ? creative.object_story_id.trim()
+        : null
+      const effectiveStoryId = typeof creative?.effective_object_story_id === 'string' && creative.effective_object_story_id.trim()
+        ? creative.effective_object_story_id.trim()
+        : null
+      const candidateStoryId = explicitStoryId ?? (!hasStorySpec ? effectiveStoryId : null)
+
+      if (candidateStoryId) {
+        const pageId = candidateStoryId.includes('_')
+          ? candidateStoryId.split('_')[0]
+          : ((integration.page_id as string | null) ?? null)
+        const pageInfo = pageId
+          ? await fetchPageAccessInfo(pageId, token)
+          : { pageToken: token, pageName: (integration.page_name as string | null) ?? null, pagePicture: null }
+        const postData = await fetchMetaPagePost(candidateStoryId, pageInfo.pageToken, !explicitStoryId)
+
+        const isExistingPost = (!!explicitStoryId && !hasStorySpec) || (!hasStorySpec && postData.is_published === true)
+        if (isExistingPost) {
+          const message = typeof postData.message === 'string'
+            ? postData.message
+            : (typeof creative?.body === 'string' ? creative.body : null)
+          const fullPicture = typeof postData.full_picture === 'string'
+            ? postData.full_picture
+            : (typeof creative?.image_url === 'string'
+              ? creative.image_url
+              : (typeof creative?.thumbnail_url === 'string' ? creative.thumbnail_url : null))
+          const permalinkUrl = typeof postData.permalink_url === 'string' ? postData.permalink_url : null
+          const createdTime = typeof postData.created_time === 'string' ? postData.created_time : null
+
+          await updateCampaignWithFallback({
+            ...(resolvedAccountId ? { meta_account_id: resolvedAccountId } : {}),
+            meta_creative_source: 'existing_post',
+            meta_post_id: candidateStoryId,
+            meta_post_message: message,
+            meta_post_image_url: fullPicture,
+            meta_post_permalink: permalinkUrl,
+            meta_post_created_time: createdTime,
+          })
+
+          return json({
+            success: true,
+            is_existing_post: true,
+            meta_account_id: resolvedAccountId,
+            page_name: pageInfo.pageName ?? (integration.page_name as string | null) ?? null,
+            page_picture: pageInfo.pagePicture,
+            post: {
+              id: candidateStoryId,
+              message,
+              full_picture: fullPicture,
+              permalink_url: permalinkUrl,
+              created_time: createdTime,
+            },
+          })
+        }
+      }
+
+      if (creative) {
+        await updateCampaignWithFallback({
+          ...(resolvedAccountId ? { meta_account_id: resolvedAccountId } : {}),
+          meta_creative_source: 'new_ad',
+        })
+      }
+
+      return json({
+        success: true,
+        is_existing_post: false,
+        meta_account_id: resolvedAccountId,
+        page_name: (integration.page_name as string | null) ?? null,
+        page_picture: null,
+        post: null,
+      })
+    }
+
     // ── SYNC STATUS ───────────────────────────────────────────────────────────
     if (action === 'sync_status') {
       const rb = await fetchCampaignReadback()
@@ -339,9 +465,11 @@ Deno.serve(async (req) => {
           ? 'active'
           : 'paused'
 
+      const resolvedAccountId = normalizeMetaAccountId(rb.account_id)
       await updateCampaignWithFallback({
         status: nextDbStatus,
         meta_effective_status: effectiveSummary,
+        ...(resolvedAccountId ? { meta_account_id: resolvedAccountId } : {}),
         meta_adset_id: metaAdsetId ?? adsets[0]?.id ?? null,
         meta_ad_id: metaAdId ?? ads[0]?.id ?? null,
         meta_error: issues.length > 0 ? issues.join(' | ') : null,

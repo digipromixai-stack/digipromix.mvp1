@@ -22,6 +22,7 @@ const CORS = {
 import { META_GRAPH as GRAPH } from '../_shared/config.ts'
 import { deleteLocalMetaData, revokeMetaPermissionsBestEffort } from '../_shared/metaDeletion.ts'
 import { normalizeDsaValue, resolveDsaDefaults, saveDsaPerAccount } from '../_shared/metaDsa.ts'
+import { fetchPageAccessInfo } from '../_shared/metaPost.ts'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -186,18 +187,7 @@ Deno.serve(async (req) => {
 
       const userToken = integration.access_token as string
       // Exchange for a Page Access Token + fetch Page name and profile picture
-      let pageToken = userToken
-      let pageName: string | null = null
-      let pagePicture: string | null = null
-      try {
-        const pageInfo = await graphGet(`/${targetPageId}?fields=access_token,name,picture{url}`, userToken)
-        if (typeof pageInfo?.access_token === 'string' && pageInfo.access_token) {
-          pageToken = pageInfo.access_token
-        }
-        if (typeof pageInfo?.name === 'string') pageName = pageInfo.name
-        const picUrl = (pageInfo?.picture as { data?: { url?: string } } | undefined)?.data?.url
-        if (typeof picUrl === 'string') pagePicture = picUrl
-      } catch { /* fall back to user token */ }
+      const { pageToken, pageName, pagePicture } = await fetchPageAccessInfo(targetPageId, userToken)
 
       const postsData = await graphGet(
         `/${targetPageId}/published_posts?fields=id,message,created_time,full_picture,permalink_url,status_type,attachments{type,url,unshimmed_url}&limit=20`,

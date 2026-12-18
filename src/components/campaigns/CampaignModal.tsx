@@ -9,7 +9,8 @@ import {
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { invokeFunction, supabase } from '../../lib/supabase'
-import { formatDecimal, formatShortDate } from '../../lib/utils'
+import { buildMetaAdsManagerUrl, formatDecimal, formatShortDate } from '../../lib/utils'
+import { FacebookAdPreview } from './FacebookAdPreview'
 import { useQueryClient } from '@tanstack/react-query'
 import { useMetaIntegration, useGoogleAdsIntegration, minDailyForCurrency, currencySymbol } from '../../hooks/useAdIntegrations'
 import { useClients } from '../../hooks/useClients'
@@ -148,76 +149,6 @@ function Field({ label, value, multiline }: { label: string; value: string; mult
   )
 }
 
-function FacebookAdPreview({
-  pageName,
-  pagePicture,
-  primaryText,
-  headline,
-  offer,
-  imageUrl,
-  linkUrl,
-  ctaLabel,
-}: {
-  pageName: string
-  pagePicture?: string | null
-  primaryText: string
-  headline?: string | null
-  offer?: string | null
-  imageUrl?: string | null
-  linkUrl?: string | null
-  ctaLabel?: string | null
-}) {
-  const domain = (() => {
-    if (!linkUrl) return 'digipromix.com'
-    try { return new URL(linkUrl).hostname.replace(/^www\./, '') } catch { return 'digipromix.com' }
-  })()
-
-  return (
-    <div className="border border-gray-200 rounded-xl bg-white overflow-hidden shadow-sm">
-      <div className="px-3.5 py-2.5 flex items-center gap-2.5 border-b border-gray-100">
-        {pagePicture ? (
-          <img src={pagePicture} alt={pageName} className="w-9 h-9 rounded-full object-cover border border-gray-200 shrink-0" />
-        ) : (
-          <div className="w-9 h-9 rounded-full bg-blue-600 text-white font-bold text-sm flex items-center justify-center shrink-0">
-            {(pageName[0] ?? 'M').toUpperCase()}
-          </div>
-        )}
-        <div className="min-w-0">
-          <p className="text-xs font-bold text-gray-900 truncate">{pageName}</p>
-          <p className="text-[10px] text-gray-400">Sponsored · Facebook Feed Preview</p>
-        </div>
-      </div>
-
-      {primaryText && (
-        <p className="px-3.5 py-2.5 text-xs text-gray-800 whitespace-pre-wrap leading-relaxed">
-          {primaryText}
-        </p>
-      )}
-
-      {imageUrl && (
-        <div className="bg-gray-100 border-y border-gray-100 max-h-60 overflow-hidden flex items-center justify-center">
-          <img src={imageUrl} alt="Ad preview" className="w-full max-h-60 object-cover" />
-        </div>
-      )}
-
-      {(headline || ctaLabel) && (
-        <div className="px-3.5 py-2.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-wide text-gray-400 truncate">{domain}</p>
-            {headline && <p className="text-xs font-bold text-gray-900 truncate">{headline}</p>}
-            {offer && <p className="text-[11px] text-gray-500 truncate">{offer}</p>}
-          </div>
-          {ctaLabel && (
-            <span className="shrink-0 text-[11px] font-semibold bg-gray-200 text-gray-800 px-3 py-1.5 rounded-md">
-              {ctaLabel}
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
 export function CampaignModal({ change = null, initialCampaign = null, open, onClose, opportunityHint, counterHint }: Props) {
   const qc = useQueryClient()
   const { metaIntegration, isExpired: metaExpired }    = useMetaIntegration()
@@ -248,7 +179,7 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
   const [landingUrl, setLandingUrl]   = useState(
     initialCampaign?.landing_page_url || (initialCampaign?.slug ? `${window.location.origin}/lp/${initialCampaign.slug}` : ''),
   )
-  const [metaResult, setMetaResult]   = useState<{ meta_campaign_id?: string } | null>(null)
+  const [metaResult, setMetaResult]   = useState<{ meta_campaign_id?: string; meta_account_id?: string } | null>(null)
   const [googleResult, setGoogleResult] = useState<{
     google_campaign_id?: string
     mode?: 'self' | 'managed'
@@ -817,7 +748,8 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
       const budgetNum = dailyBudget ? Number(dailyBudget) : undefined
 
       if (metaWillLaunch) {
-        const { data, error: launchErr } = await invokeFunction<{ meta_campaign_id: string }>(
+        const selectedPost = usingExistingPost ? pagePosts.find(p => p.id === selectedPostId) : undefined
+        const { data, error: launchErr } = await invokeFunction<{ meta_campaign_id: string; meta_account_id?: string }>(
           'launch-meta-campaign',
           {
             campaign_id:      activeCampaign.id,
@@ -825,6 +757,13 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
             daily_budget_usd: budgetNum,   // backend treats this as account-currency units
             image_url:        usingExistingPost ? undefined : (imageUrl.trim() || undefined),
             existing_post_id: usingExistingPost ? selectedPostId : undefined,
+            existing_post:    selectedPost ? {
+              id: selectedPost.id,
+              message: selectedPost.message ?? null,
+              full_picture: selectedPost.full_picture ?? null,
+              permalink_url: selectedPost.permalink_url ?? null,
+              created_time: selectedPost.created_time ?? null,
+            } : undefined,
             target_city:      targetCity.trim() || undefined,
             target_radius_km: parsedRadius,
             target_countries: [parsedCountry],
@@ -857,6 +796,8 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
         setGoogleResult(data)
       }
 
+      await qc.invalidateQueries({ queryKey: ['campaigns'] })
+      qc.invalidateQueries({ queryKey: ['meta_ad_creative', activeCampaign.id] })
       setStep('posted')
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Post failed')
@@ -1276,42 +1217,74 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
           ) : (
             <div className="space-y-3">
               {/* Google Search text */}
-              <div className="rounded-xl border border-gray-200 p-3 space-y-2.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
-                  <Search size={11} /> Google Search Ad Copy
-                </p>
-                <Field
-                  label={`Google Headline (${campaign.headline.length}/30 chars${campaign.headline.length > 30 ? ' — exceeds limit' : ''})`}
-                  value={campaign.headline}
-                />
-                <Field
-                  label={`Google Description (${campaign.ad_copy.length}/90 chars${campaign.ad_copy.length > 90 ? ' — exceeds limit' : ''})`}
-                  value={campaign.ad_copy}
-                />
-                {campaign.offer && <Field label="Offer" value={campaign.offer} />}
-              </div>
-
-              {/* Meta Ad text + live Facebook preview (when creating new ad) */}
-              <div className="rounded-xl border border-indigo-200 bg-indigo-tint/40 p-3 space-y-2.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
-                  <Globe size={11} /> Meta Ad (Facebook)
-                </p>
-                <Field label="Primary Text" value={campaign.social_copy || campaign.ad_copy} multiline />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <Field label="Meta Headline" value={campaign.headline} />
-                  <Field label="Call-to-action Button" value="Learn More" />
-                </div>
-                {postMode === 'new' && (
-                  <FacebookAdPreview
-                    pageName={metaIntegration?.page_name ?? profile?.business_name ?? 'Your Facebook Page'}
-                    pagePicture={pagePicture}
-                    primaryText={campaign.social_copy || campaign.ad_copy}
-                    headline={campaign.headline}
-                    offer={campaign.offer}
-                    imageUrl={imageUrl.trim() || null}
-                    linkUrl={landingUrl || undefined}
-                    ctaLabel="Learn More"
+              {(selectedChannels.includes('google') || postMode !== 'existing') && (
+                <div className="rounded-xl border border-gray-200 p-3 space-y-2.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
+                    <Search size={11} /> Google Search Ad Copy
+                  </p>
+                  <Field
+                    label={`Google Headline (${campaign.headline.length}/30 chars${campaign.headline.length > 30 ? ' — exceeds limit' : ''})`}
+                    value={campaign.headline}
                   />
+                  <Field
+                    label={`Google Description (${campaign.ad_copy.length}/90 chars${campaign.ad_copy.length > 90 ? ' — exceeds limit' : ''})`}
+                    value={campaign.ad_copy}
+                  />
+                  {campaign.offer && <Field label="Offer" value={campaign.offer} />}
+                </div>
+              )}
+
+              {/* Meta Ad text + live Facebook preview */}
+              <div className="rounded-xl border border-indigo-200 bg-indigo-tint/40 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                    <Globe size={11} /> Meta Ad (Facebook)
+                  </p>
+                  {selectedChannels.includes('meta') && launchModes.meta === 'self' && postMode === 'existing' && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                      Existing Page Post
+                    </span>
+                  )}
+                </div>
+                {selectedChannels.includes('meta') && launchModes.meta === 'self' && postMode === 'existing' ? (() => {
+                  const chosenPost = pagePosts.find(p => p.id === selectedPostId)
+                  return chosenPost ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-indigo-900">
+                        Your selected Facebook Page post will run as-is (AI-generated Meta text is not used).
+                      </p>
+                      <FacebookAdPreview
+                        pageName={metaIntegration?.page_name ?? 'Facebook Page'}
+                        pagePicture={pagePicture}
+                        subtitle={chosenPost.created_time ? `Sponsored · Existing Page Post · ${formatShortDate(chosenPost.created_time)}` : 'Sponsored · Existing Facebook Page Post'}
+                        primaryText={chosenPost.message || (chosenPost.full_picture ? '' : '(Post without text)')}
+                        imageUrl={chosenPost.full_picture ?? null}
+                        linkUrl={chosenPost.permalink_url || undefined}
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-indigo-900">
+                      Promoting an existing Facebook Page post — choose a published post in the Meta Ad Creative section below.
+                    </p>
+                  )
+                })() : (
+                  <>
+                    <Field label="Primary Text" value={campaign.social_copy || campaign.ad_copy} multiline />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <Field label="Meta Headline" value={campaign.headline} />
+                      <Field label="Call-to-action Button" value="Learn More" />
+                    </div>
+                    <FacebookAdPreview
+                      pageName={metaIntegration?.page_name ?? profile?.business_name ?? 'Your Facebook Page'}
+                      pagePicture={pagePicture}
+                      primaryText={campaign.social_copy || campaign.ad_copy}
+                      headline={campaign.headline}
+                      offer={campaign.offer}
+                      imageUrl={imageUrl.trim() || null}
+                      linkUrl={landingUrl || undefined}
+                      ctaLabel="Learn More"
+                    />
+                  </>
                 )}
               </div>
 
@@ -1970,26 +1943,33 @@ export function CampaignModal({ change = null, initialCampaign = null, open, onC
           )}
 
           {/* Meta success */}
-          {metaResult?.meta_campaign_id && (
-            <div className="bg-indigo-tint border border-primary/10 rounded-xl p-4 text-left">
-              <div className="flex items-center gap-2 text-primary font-semibold text-sm mb-2">
-                <Globe size={14} />
-                Meta campaign created
+          {metaResult?.meta_campaign_id && (() => {
+            const adsManagerHref =
+              buildMetaAdsManagerUrl(
+                metaResult.meta_account_id ?? metaIntegration?.account_id,
+                metaResult.meta_campaign_id,
+              ) ?? 'https://adsmanager.facebook.com/adsmanager/manage/campaigns'
+            return (
+              <div className="bg-indigo-tint border border-primary/10 rounded-xl p-4 text-left">
+                <div className="flex items-center gap-2 text-primary font-semibold text-sm mb-2">
+                  <Globe size={14} />
+                  Meta campaign created
+                </div>
+                <p className="text-xs text-on-surface-variant">
+                  Campaign ID: <code className="font-mono">{metaResult.meta_campaign_id}</code>
+                </p>
+                <p className="text-xs text-amber-700 mt-1">Status: <span className="font-semibold">PAUSED</span> — created in paused mode. Activate from Campaigns when ready to spend.</p>
+                <a
+                  href={adsManagerHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-primary underline mt-2"
+                >
+                  Open Ads Manager <ExternalLink size={11} />
+                </a>
               </div>
-              <p className="text-xs text-on-surface-variant">
-                Campaign ID: <code className="font-mono">{metaResult.meta_campaign_id}</code>
-              </p>
-              <p className="text-xs text-amber-700 mt-1">Status: <span className="font-semibold">PAUSED</span> — created in paused mode. Activate from Campaigns when ready to spend.</p>
-              <a
-                href="https://business.facebook.com/adsmanager"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-primary underline mt-2"
-              >
-                Open Ads Manager <ExternalLink size={11} />
-              </a>
-            </div>
-          )}
+            )
+          })()}
 
           {/* Google Ads success */}
           {googleResult?.google_campaign_id && (
