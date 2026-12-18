@@ -314,6 +314,20 @@ function useAttribution() {
   return attribution
 }
 
+function LandingPrivacyNotice({ privacyHref, className }: { privacyHref: string; className: string }) {
+  const isExt = /^https?:\/\//i.test(privacyHref)
+  return (
+    <p className={className}>
+      By submitting this form you agree to be contacted about this offer. Your data will never be sold or shared. Details in our{' '}
+      {isExt ? (
+        <a href={privacyHref} target="_blank" rel="noreferrer" className="underline hover:opacity-80">Privacy Policy</a>
+      ) : (
+        <Link to={privacyHref} className="underline hover:opacity-80">Privacy Policy</Link>
+      )}.
+    </p>
+  )
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 export function LandingPage() {
   const { slug } = useParams<{ slug: string }>()
@@ -583,20 +597,10 @@ export function LandingPage() {
                     </button>
 
                     {/* Consent & privacy link directly under Submit */}
-                    {(() => {
-                      const privacyHref = campaign?.advertiser_privacy_url?.trim() || '/privacy'
-                      const isExt = /^https?:\/\//i.test(privacyHref)
-                      return (
-                        <p className={`text-[11px] text-center leading-relaxed pt-1 ${t.trustText}`}>
-                          By submitting this form you agree to be contacted about this offer. Details in our{' '}
-                          {isExt ? (
-                            <a href={privacyHref} target="_blank" rel="noreferrer" className="underline hover:opacity-80">Privacy Policy</a>
-                          ) : (
-                            <Link to={privacyHref} className="underline hover:opacity-80">Privacy Policy</Link>
-                          )}.
-                        </p>
-                      )
-                    })()}
+                    <LandingPrivacyNotice
+                      privacyHref={campaign?.advertiser_privacy_url?.trim() || '/privacy'}
+                      className={`text-[11px] text-center leading-relaxed pt-1 ${t.trustText}`}
+                    />
 
                     {/* Trust signals */}
                     <div className="flex items-center justify-between pt-1 px-1 flex-wrap gap-y-1">
@@ -624,21 +628,10 @@ export function LandingPage() {
         {/* ── Footer ── */}
         <footer className={`border-t ${t.divider} px-6 py-5`}>
           <div className="max-w-6xl mx-auto text-center space-y-2">
-            {(() => {
-              const privacyHref = campaign?.advertiser_privacy_url?.trim() || '/privacy'
-              const isExt = /^https?:\/\//i.test(privacyHref)
-              return (
-                <p className={`text-[11px] ${t.trustText}`}>
-                  By submitting this form you agree to be contacted about this offer.
-                  We never sell your data. Details in our{' '}
-                  {isExt ? (
-                    <a href={privacyHref} target="_blank" rel="noreferrer" className="underline hover:opacity-80">Privacy Policy</a>
-                  ) : (
-                    <Link to={privacyHref} className="underline hover:opacity-80">Privacy Policy</Link>
-                  )}.
-                </p>
-              )
-            })()}
+            <LandingPrivacyNotice
+              privacyHref={campaign?.advertiser_privacy_url?.trim() || '/privacy'}
+              className={`text-[11px] ${t.trustText}`}
+            />
             <div className={`flex items-center justify-center gap-4 text-[11px] ${t.trustText}`}>
               {(() => {
                 const impressumHref = campaign?.advertiser_impressum_url?.trim() || '/impressum'
